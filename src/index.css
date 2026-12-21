@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --color-tv-bg: #090a0f;
+  --color-tv-dock: rgba(24, 26, 34, 0.95);
+  --color-tv-surface: #14161f;
+  --color-tv-focus: #0a84ff;
+  --color-tv-download: #e62117;
+  --color-tv-input-focus: #32d74b;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #090a0f;
+    color: #f5f5f7;
+    overflow: hidden;
+  }
+}
+
+@keyframes dock-drop-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -95px) scale(0.96);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, 6px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.animate-dock-in {
+  animation: dock-drop-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+/* TV-friendly dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}

@@ -1,6 +1,6 @@
-venv/
-.buildozer/
-bin/
-output_apk/
-*.checkpoint
-icon_raw.png
+node_modules/
+dist/
+downloads/
+.env
+.env.local
+*.log
