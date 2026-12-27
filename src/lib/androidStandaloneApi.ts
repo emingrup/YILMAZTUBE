@@ -246,9 +246,8 @@ async function searchExternalSitesNative(
   query: string,
   sites: ExternalSearchSite[]
 ): Promise<VideoItem[]> {
-  const normTokens = normalizeTr(query)
-    .split(' ')
-    .filter((t) => t.length >= 2);
+  const normQuery = normalizeTr(query);
+  const normTokens = normQuery.split(' ').filter((t) => t.length >= 2);
   const out: VideoItem[] = [];
   const activeSites = sites.filter((s) => s.url).slice(0, 24);
 
@@ -265,7 +264,7 @@ async function searchExternalSitesNative(
         const lines = r.text.split(/\r?\n/);
         const hits: VideoItem[] = [];
         const fallbackHits: VideoItem[] = [];
-        for (let i = 0; i < lines.length && hits.length < 10; i++) {
+        for (let i = 0; i < lines.length && hits.length < 20; i++) {
           const line = lines[i].trim();
           if (!line.startsWith('#EXTINF')) continue;
           const title = line.split(',').slice(1).join(',').trim() || label;
@@ -289,7 +288,7 @@ async function searchExternalSitesNative(
           };
           if (normTokens.length === 0 || normTokens.some((tok) => normT.includes(tok))) {
             hits.push(item);
-          } else if (fallbackHits.length < 4) {
+          } else if (fallbackHits.length < 12) {
             fallbackHits.push(item);
           }
         }
@@ -311,13 +310,13 @@ async function searchExternalSitesNative(
                   ? (parsed.items as Array<Record<string, unknown>>)
                   : [];
           const hits: VideoItem[] = [];
-          for (const entry of list.slice(0, 30)) {
+          const fallbackHits: VideoItem[] = [];
+          for (const entry of list.slice(0, 40)) {
             const title = String(entry.title || entry.name || entry.internalName || '').trim();
             const link = String(entry.url || entry.siteUrl || entry.link || '').trim();
             if (!title || !isSafeHttpUrl(link)) continue;
             const normT = normalizeTr(title);
-            if (normTokens.length > 0 && !normTokens.some((tok) => normT.includes(tok))) continue;
-            hits.push({
+            const builtItem: VideoItem = {
               id: link,
               title,
               channel: label,
@@ -335,29 +334,35 @@ async function searchExternalSitesNative(
               repoName: label,
               isTurkishDubbed: /\b(turkce\s+dublaj|tr\s+dublaj|dublaj)\b/.test(normT),
               requiresExtract: !/\.(m3u8|mp4|webm)(\?|$)/i.test(link),
-            });
+            };
+            if (normTokens.length === 0 || normTokens.some((tok) => normT.includes(tok))) {
+              hits.push(builtItem);
+            } else if (fallbackHits.length < 10) {
+              fallbackHits.push(builtItem);
+            }
           }
-          if (hits.length > 0) return hits;
+          if (hits.length > 0 || fallbackHits.length > 0) {
+            return hits.length > 0 ? hits : fallbackHits;
+          }
         } catch {
           // Fall through to HTML anchor scan
         }
       }
 
-      // HTML search results extraction (forgiving token match)
+      // HTML search results extraction (forgiving token match with fallback)
       const hits: VideoItem[] = [];
+      const fallbackHits: VideoItem[] = [];
       const seen = new Set<string>();
       const anchorRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{1,180}?)<\/a>/gi;
       let m: RegExpExecArray | null;
-      while ((m = anchorRe.exec(r.text)) !== null && hits.length < 10) {
+      while ((m = anchorRe.exec(r.text)) !== null && hits.length < 20) {
         try {
           const abs = new URL(m[1], r.finalUrl || targetUrl).toString();
           if (!isSafeHttpUrl(abs) || seen.has(abs)) continue;
           const text = decodeHtml(stripHtmlTags(m[2]));
           if (text.length < 3 || text.length > 150) continue;
           const normT = normalizeTr(text);
-          if (normTokens.length > 0 && !normTokens.some((tok) => normT.includes(tok))) continue;
-          seen.add(abs);
-          hits.push({
+          const builtItem: VideoItem = {
             id: abs,
             title: text,
             channel: label,
@@ -376,12 +381,18 @@ async function searchExternalSitesNative(
               : /\.(mp4|webm)(\?|$)/i.test(abs)
                 ? 'mp4'
                 : undefined,
-          });
+          };
+          seen.add(abs);
+          if (normTokens.length === 0 || normTokens.some((tok) => normT.includes(tok))) {
+            hits.push(builtItem);
+          } else if (fallbackHits.length < 10) {
+            fallbackHits.push(builtItem);
+          }
         } catch {
           // Skip invalid href
         }
       }
-      return hits;
+      return hits.length > 0 ? hits : fallbackHits;
     })
   );
 

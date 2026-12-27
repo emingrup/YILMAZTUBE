@@ -1,5 +1,6 @@
 import React from 'react';
 import { Loader2, MessageSquareText, Mic, MicOff, Play, Volume2, VolumeX, X, Check } from 'lucide-react';
+import { isSafeHttpUrl } from '../lib/tvEngine';
 import type { PendingAgentIntent, VideoItem } from '../types';
 
 interface InteractiveVoicePopupProps {
@@ -70,7 +71,7 @@ export const InteractiveVoicePopup: React.FC<InteractiveVoicePopupProps> = ({
       aria-label="İnteraktif Sesli Asistan"
       className="pointer-events-none fixed right-0 bottom-20 left-0 z-40 flex justify-center px-3 md:bottom-5 md:px-6"
     >
-      <div className="pointer-events-auto w-full max-w-xl overflow-hidden rounded-2xl border border-white/18 bg-[#141418]/94 shadow-[0_20px_60px_rgba(0,0,0,0.75)] backdrop-blur-2xl">
+      <div className="pointer-events-auto w-full max-w-2xl overflow-hidden rounded-2xl border border-white/18 bg-[#141418]/95 shadow-[0_20px_60px_rgba(0,0,0,0.8)] backdrop-blur-2xl">
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2.5 px-4 pt-3.5 pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -145,7 +146,7 @@ export const InteractiveVoicePopup: React.FC<InteractiveVoicePopupProps> = ({
         </div>
 
         {/* Response & live transcript */}
-        <div className="space-y-2 px-4 pb-3">
+        <div className="space-y-2.5 px-4 pb-3.5">
           {liveTranscript && (
             <div className="rounded-xl border border-[#32d74b]/35 bg-[#32d74b]/10 px-3 py-1.5 text-xs font-medium text-[#c5ffd0]">
               &ldquo;{liveTranscript}&rdquo;
@@ -162,20 +163,52 @@ export const InteractiveVoicePopup: React.FC<InteractiveVoicePopupProps> = ({
             </p>
           )}
 
-          {/* Contextual step actions */}
+          {/* Video Preview Cards in interactive popup when choosing search results */}
           {pendingIntent === 'choose_search_result' && searchCandidates.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {searchCandidates.slice(0, 4).map((v, i) => (
-                <button
-                  key={`${v.source}:${v.id}`}
-                  type="button"
-                  data-tv-focusable="true"
-                  onClick={() => onQuickUtterance(`${i + 1}. video`)}
-                  className="max-w-[180px] truncate rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-white/90 transition hover:border-white/40 hover:bg-[#0a84ff] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  {i + 1}. {v.title}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
+              {searchCandidates.slice(0, 4).map((v, i) => {
+                const thumb =
+                  v.thumbnail && (isSafeHttpUrl(v.thumbnail) || v.thumbnail === '/icon.png')
+                    ? v.thumbnail
+                    : '/icon.png';
+                return (
+                  <button
+                    key={`${v.source}:${v.id}`}
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => onQuickUtterance(`${i + 1}. video`)}
+                    className="group flex flex-col overflow-hidden rounded-xl border border-white/12 bg-[#1b1e2b] text-left transition hover:border-[#0a84ff] hover:bg-[#222636] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <div className="relative aspect-video w-full overflow-hidden bg-black">
+                      <img
+                        src={thumb}
+                        alt={v.title}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition group-hover:scale-105"
+                      />
+                      <span className="absolute top-1.5 left-1.5 flex h-5 min-w-[20px] items-center justify-center rounded bg-[#0a84ff] px-1 text-[10px] font-extrabold text-white shadow">
+                        {i + 1}
+                      </span>
+                      {v.provider && v.provider !== 'YouTube' && (
+                        <span className="absolute top-1.5 right-1.5 truncate rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-[#86c5ff] max-w-[70px]">
+                          {v.provider.replace(/^(?:Repo|Harici)\s*·\s*/i, '')}
+                        </span>
+                      )}
+                      {v.duration && (
+                        <span className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1 py-0.5 text-[9px] font-semibold text-white">
+                          {v.duration}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2">
+                      <p className="line-clamp-2 text-xs font-bold leading-tight text-white">
+                        {v.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-white/50">{v.channel}</p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
