@@ -40,6 +40,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
 
@@ -53,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: FrameLayout? = null
+    private val httpExecutor = Executors.newFixedThreadPool(8)
 
     private val requestMicPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -131,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 onWebViewReady = { view ->
                     webView = view
                     view.addJavascriptInterface(NativeVoiceBridge(), "YilmazNativeVoice")
+                    view.addJavascriptInterface(NativeHttpBridge(), "YilmazNativeHttp")
                     view.requestFocus()
                 },
                 onPageReady = {
@@ -165,7 +172,6 @@ class MainActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 triggerRemoteVoiceInApp()
             }
-            // Consume both DOWN and UP so the TV Box never forwards the mic button to Google Search
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -184,6 +190,190 @@ class MainActivity : ComponentActivity() {
     private fun isTrustedLocalOrigin(): Boolean {
         val url = webView?.url ?: return false
         return url.startsWith("https://appassets.androidplatform.net")
+    }
+
+    private fun isBlockedHost(host: String): Boolean {
+        val lower = host.lowercase().trim()
+        if (lower.isEmpty() || lower == "localhost" || lower.endsWith(".local")) return true
+        return runCatching {
+            val addrs = InetAddress.getAllByName(lower)
+            addrs.any { addr ->
+                addr.isLoopbackAddress ||
+                    addr.isLinkLocalAddress ||
+                    addr.isAnyLocalAddress ||
+                    addr.isSiteLocalAddress ||
+                    addr.isMulticastAddress
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun resolveNativeHttp(requestId: String, payload: JSONObject) {
+        val safeId = JSONObject.quote(requestId)
+        val safePayload = payload.toString()
+        runOnUiThread {
+            val view = webView ?: return@runOnUiThread
+            view.evaluateJavascript(
+                "window.__yilmazNativeHttpResolve && window.__yilmazNativeHttpResolve($safeId, $safePayload);",
+                null
+            )
+        }
+    }
+
+    private fun executeNativeHttpRequest(
+        requestId: String,
+        rawUrl: String,
+        method: String,
+        headersJson: String?,
+        body: String?
+    ) {
+        runOnUiThread {
+            if (!isTrustedLocalOrigin()) {
+                resolveNativeHttp(
+                    requestId,
+                    JSONObject()
+                        .put("ok", false)
+                        .put("status", 403)
+                        .put("error", "Untrusted origin")
+                )
+                return@runOnUiThread
+            }
+
+            httpExecutor.execute {
+                try {
+                    var currentUrl = rawUrl.trim()
+                    val cleanMethod = method.uppercase().ifEmpty { "GET" }
+                    if (cleanMethod != "GET" && cleanMethod != "POST" && cleanMethod != "HEAD") {
+                        resolveNativeHttp(
+                            requestId,
+                            JSONObject().put("ok", false).put("status", 405).put("error", "Method not allowed")
+                        )
+                        return@execute
+                    }
+
+                    val maxRedirects = 5
+                    var conn: HttpURLConnection? = null
+                    var statusCode = 0
+                    var finalUrl = currentUrl
+
+                    for (hop in 0..maxRedirects) {
+                        val parsed = URL(currentUrl)
+                        val proto = parsed.protocol.lowercase()
+                        if (proto != "https" && proto != "http") {
+                            throw SecurityException("Unsupported protocol")
+                        }
+                        if (isBlockedHost(parsed.host)) {
+                            throw SecurityException("Blocked private host")
+                        }
+
+                        conn = (parsed.openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 9000
+                            readTimeout = 12000
+                            requestMethod = if (hop == 0) cleanMethod else "GET"
+                            setRequestProperty(
+                                "User-Agent",
+                                "Mozilla/5.0 (Linux; Android 12; TV Box) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                            )
+                            setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
+                            setRequestProperty("Accept", "application/json, text/html, text/plain, */*")
+
+                            if (hop == 0 && !headersJson.isNullOrBlank()) {
+                                runCatching {
+                                    val hObj = JSONObject(headersJson)
+                                    val keys = hObj.keys()
+                                    while (keys.hasNext()) {
+                                        val k = keys.next()
+                                        val lower = k.lowercase()
+                                        if (lower != "host" && lower != "content-length" && lower != "connection") {
+                                            setRequestProperty(k, hObj.optString(k, ""))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (hop == 0 && cleanMethod == "POST" && !body.isNullOrEmpty()) {
+                                doOutput = true
+                                val bytes = body.toByteArray(Charsets.UTF_8)
+                                outputStream.use { out -> out.write(bytes) }
+                            }
+                        }
+
+                        statusCode = conn.responseCode
+                        finalUrl = currentUrl
+                        if (statusCode in 300..399) {
+                            val location = conn.getHeaderField("Location")
+                            conn.disconnect()
+                            if (location.isNullOrBlank()) break
+                            currentUrl = URL(parsed, location).toString()
+                            continue
+                        }
+                        break
+                    }
+
+                    val activeConn = conn ?: throw IllegalStateException("Connection failed")
+                    val contentType = activeConn.contentType ?: "text/plain; charset=utf-8"
+                    val stream = runCatching {
+                        if (statusCode >= 400) activeConn.errorStream else activeConn.inputStream
+                    }.getOrNull()
+
+                    val maxBytes = 2 * 1024 * 1024
+                    val text = if (stream != null && cleanMethod != "HEAD") {
+                        stream.use { input ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (total < maxBytes) {
+                                val read = input.read(buf, 0, minOf(buf.size, maxBytes - total))
+                                if (read <= 0) break
+                                out.write(buf, 0, read)
+                                total += read
+                            }
+                            out.toString(Charsets.UTF_8.name())
+                        }
+                    } else {
+                        ""
+                    }
+                    activeConn.disconnect()
+
+                    resolveNativeHttp(
+                        requestId,
+                        JSONObject()
+                            .put("ok", statusCode in 200..299)
+                            .put("status", statusCode)
+                            .put("finalUrl", finalUrl)
+                            .put("contentType", contentType)
+                            .put("text", text)
+                    )
+                } catch (e: Exception) {
+                    resolveNativeHttp(
+                        requestId,
+                        JSONObject()
+                            .put("ok", false)
+                            .put("status", 0)
+                            .put("error", e.message ?: "Network error")
+                    )
+                }
+            }
+        }
+    }
+
+    inner class NativeHttpBridge {
+        @JavascriptInterface
+        fun request(
+            requestId: String,
+            url: String,
+            method: String?,
+            headersJson: String?,
+            body: String?
+        ) {
+            executeNativeHttpRequest(
+                requestId = requestId,
+                rawUrl = url,
+                method = method ?: "GET",
+                headersJson = headersJson,
+                body = body
+            )
+        }
     }
 
     private fun emitNativeVoiceEvent(payload: JSONObject) {
@@ -479,6 +669,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         cancelNativeSpeech()
+        httpExecutor.shutdownNow()
         pendingPermissionRequest?.deny()
         pendingPermissionRequest = null
         webView?.destroy()
@@ -528,7 +719,7 @@ private fun YilmazTubeScreen(
                     loadWithOverviewMode = true
                     useWideViewPort = true
                     cacheMode = WebSettings.LOAD_DEFAULT
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 }
 
                 webViewClient = object : WebViewClient() {
