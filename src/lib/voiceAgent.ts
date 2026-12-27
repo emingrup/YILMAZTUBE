@@ -1121,15 +1121,47 @@ function matchDeterministicCommand(
   }
 
   if (
-    /\b(sik kullanilan\w*|favori\w*|kitaplik\w*|kitaplig\w*|kaydedilen\w*|begenilen\w*|izleme liste\w*)\b/.test(
-      norm
-    ) &&
+    /\b(youtube\w*|youtube\s+(?:uygulama\w*|sayfa\w*|tv|ana sayfa\w*))\b/.test(norm) &&
+    /\b(ac|acil|baslat|goster|giris|uygulama\w*|sayfa\w*)\b/.test(norm) &&
+    !/\b(ara|bul|indir|kanal|video)\b/.test(norm)
+  ) {
+    return {
+      actionType: 'open_youtube',
+      reply: 'YouTube açılıyor.',
+    };
+  }
+
+  if (
+    /\b(sik kullanilan\w*|favori\w*)\b/.test(norm) &&
+    !/\b(kaydet|ekle|al|cikar|sil|temizle|bosalt|sifirla|begen)\b/.test(norm)
+  ) {
+    return {
+      actionType: 'navigate',
+      section: 'favorites',
+      reply: 'Sık kullanılanlar açılıyor.',
+    };
+  }
+
+  if (
+    /\b(kitaplik\w*|kitaplig\w*|kaydedilen\w*|begenilen\w*|izleme liste\w*)\b/.test(norm) &&
     !/\b(kaydet|ekle|al|cikar|sil|temizle|bosalt|sifirla|begen)\b/.test(norm)
   ) {
     return {
       actionType: 'navigate',
       section: 'library',
-      reply: 'Sık kullanılanlar ve kitaplık açılıyor.',
+      reply: 'Kitaplık açılıyor.',
+    };
+  }
+
+  if (
+    /\b(kullanici\w*|kullanicilar\w*|profiller\w*|hesaplar\w*)\b/.test(norm) &&
+    !/\b(giris|yap|cikis|sil|ekle|kaydet|degistir)\b/.test(norm) &&
+    !/\b(ayarlar|tercihler)\b/.test(norm)
+  ) {
+    return {
+      actionType: 'navigate',
+      section: 'users',
+      reply: 'Kullanıcılar açılıyor.',
     };
   }
 
@@ -1139,7 +1171,7 @@ function matchDeterministicCommand(
   ) {
     return {
       actionType: 'navigate',
-      section: 'subscriptions',
+      section: 'history',
       reply: 'Geçmiş açılıyor.',
     };
   }
@@ -3105,6 +3137,7 @@ export function pickBestVoiceCommand(
     if (
       res.actionType === 'account' ||
       res.actionType === 'navigate' ||
+      res.actionType === 'open_youtube' ||
       res.actionType === 'player_control' ||
       res.actionType === 'update_setting' ||
       res.actionType === 'toggle_dock' ||

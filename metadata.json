@@ -1,5 +1,5 @@
 {
-  "name": "NovaTV Stream",
-  "description": "YouTube TV-style media player with floating remote dock, AdBlock/SponsorBlock rules, Audio Guard, sidebar focus lock, and built-in Turkish voice command agent.",
+  "name": "NovaTV Player",
+  "description": "TV Box uyumlu çoklu medya oynatıcı — macOS Metal siyah arayüz, YouTube açılışı, kumanda mikrofonuyla çalışan ücretsiz yerel asistan.",
   "requestFramePermissions": ["microphone"]
 }

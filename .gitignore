@@ -4,3 +4,22 @@ downloads/
 .env
 .env.local
 *.log
+
+# Android / Gradle local outputs
+android/local.properties
+android/.gradle/
+android/app/build/
+android/build/
+
+# Electron build outputs
+electron/app/
+electron/release/
+electron/node_modules/
+
+# Local desktop preview artefacts
+.novatv-preview.log
+.novatv-preview.png
+.novatv-preview-data/
+.venv-preview/
+__pycache__/
+*.AppImage

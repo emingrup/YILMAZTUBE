@@ -106,16 +106,16 @@ jobs:
         working-directory: android
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ../YilmazTube-android-universal-yilmazgiller.tube.apk
-          ls -lh ../YilmazTube-android-universal-yilmazgiller.tube.apk
+          cp app/build/outputs/apk/release/app-release.apk ../NovaTV-Player-android-universal.apk
+          ls -lh ../NovaTV-Player-android-universal.apk
 
       - name: Build Linux Electron AppImage
         working-directory: electron
         run: |
           npm install --no-audit --no-fund
           npx electron-builder --linux AppImage --publish never
-          cp release/YilmazTube-linux-x86_64.AppImage ../YilmazTube-linux-x86_64.AppImage
-          ls -lh ../YilmazTube-linux-x86_64.AppImage
+          cp release/NovaTV-Player-linux-x86_64.AppImage ../NovaTV-Player-linux-x86_64.AppImage
+          ls -lh ../NovaTV-Player-linux-x86_64.AppImage
 
       - name: Determine release tag
         id: meta
@@ -123,16 +123,16 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+            echo "tag=v2.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish universal APK & AppImage directly to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Yılmaz Tube ${{ steps.meta.outputs.tag }}"
+          name: "NovaTV Player ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           make_latest: "true"
           files: |
-            YilmazTube-android-universal-yilmazgiller.tube.apk
-            YilmazTube-linux-x86_64.AppImage
+            NovaTV-Player-android-universal.apk
+            NovaTV-Player-linux-x86_64.AppImage

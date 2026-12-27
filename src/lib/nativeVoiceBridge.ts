@@ -4,17 +4,24 @@ export type NativeVoiceEvent =
   | { type: 'result'; text: string; alternatives?: string[] }
   | { type: 'error'; code?: number; message: string };
 
-interface YilmazNativeVoiceBridge {
+interface NovaNativeVoiceBridge {
   isAvailable(): boolean;
   startListening(langTag: string): void;
   stopListening(): void;
   cancelListening(): void;
 }
 
+interface NovaNativeBridge {
+  openYoutube(): boolean;
+  setOverlayOpen(open: boolean): void;
+}
+
 type BridgeWindow = Window & {
-  YilmazNativeVoice?: YilmazNativeVoiceBridge;
-  __yilmazNativeVoiceEvent?: (event: NativeVoiceEvent) => void;
-  __yilmazTriggerRemoteVoice?: () => void;
+  NovaNativeVoice?: NovaNativeVoiceBridge;
+  NovaNative?: NovaNativeBridge;
+  __novaNativeVoiceEvent?: (event: NativeVoiceEvent) => void;
+  __novaTriggerRemoteVoice?: () => void;
+  __novaBack?: () => void;
 };
 
 const listeners = new Set<(ev: NativeVoiceEvent) => void>();
@@ -26,9 +33,9 @@ function getBridgeWindow(): BridgeWindow | null {
 
 export function hasNativeVoiceBridge(): boolean {
   const win = getBridgeWindow();
-  if (!win?.YilmazNativeVoice) return false;
+  if (!win?.NovaNativeVoice) return false;
   try {
-    return typeof win.YilmazNativeVoice.startListening === 'function';
+    return typeof win.NovaNativeVoice.startListening === 'function';
   } catch {
     return false;
   }
@@ -36,9 +43,9 @@ export function hasNativeVoiceBridge(): boolean {
 
 export function isNativeVoiceAvailable(): boolean {
   const win = getBridgeWindow();
-  if (!win?.YilmazNativeVoice) return false;
+  if (!win?.NovaNativeVoice) return false;
   try {
-    return Boolean(win.YilmazNativeVoice.isAvailable());
+    return Boolean(win.NovaNativeVoice.isAvailable());
   } catch {
     return false;
   }
@@ -46,9 +53,9 @@ export function isNativeVoiceAvailable(): boolean {
 
 export function startNativeVoice(lang = 'tr-TR'): boolean {
   const win = getBridgeWindow();
-  if (!win?.YilmazNativeVoice) return false;
+  if (!win?.NovaNativeVoice) return false;
   try {
-    win.YilmazNativeVoice.startListening(lang);
+    win.NovaNativeVoice.startListening(lang);
     return true;
   } catch {
     return false;
@@ -58,7 +65,7 @@ export function startNativeVoice(lang = 'tr-TR'): boolean {
 export function stopNativeVoice(): void {
   const win = getBridgeWindow();
   try {
-    win?.YilmazNativeVoice?.stopListening();
+    win?.NovaNativeVoice?.stopListening();
   } catch {
     // Ignore bridge stop errors
   }
@@ -67,10 +74,43 @@ export function stopNativeVoice(): void {
 export function cancelNativeVoice(): void {
   const win = getBridgeWindow();
   try {
-    win?.YilmazNativeVoice?.cancelListening();
+    win?.NovaNativeVoice?.cancelListening();
   } catch {
     // Ignore bridge cancel errors
   }
+}
+
+/** Opens the Android TV Box YouTube app through the native bridge. Returns false outside the APK. */
+export function openNativeYoutube(): boolean {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return false;
+  try {
+    return Boolean(win.NovaNative.openYoutube());
+  } catch {
+    return false;
+  }
+}
+
+export function setNativeOverlayOpen(open: boolean): void {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return;
+  try {
+    win.NovaNative.setOverlayOpen(open);
+  } catch {
+    // Ignore bridge errors
+  }
+}
+
+/** Registers the handler that Android calls when hardware Back is pressed while an overlay is open. */
+export function registerOverlayBackHandler(handler: () => void): () => void {
+  const win = getBridgeWindow();
+  if (!win) return () => {};
+  win.__novaBack = handler;
+  return () => {
+    if (win.__novaBack === handler) {
+      delete win.__novaBack;
+    }
+  };
 }
 
 export function subscribeNativeVoiceEvents(
@@ -80,7 +120,7 @@ export function subscribeNativeVoiceEvents(
   if (!win) return () => {};
 
   listeners.add(handler);
-  win.__yilmazNativeVoiceEvent = (event: NativeVoiceEvent) => {
+  win.__novaNativeVoiceEvent = (event: NativeVoiceEvent) => {
     if (!event || typeof event !== 'object') return;
     listeners.forEach((fn) => {
       try {
@@ -93,8 +133,8 @@ export function subscribeNativeVoiceEvents(
 
   return () => {
     listeners.delete(handler);
-    if (listeners.size === 0 && win.__yilmazNativeVoiceEvent) {
-      delete win.__yilmazNativeVoiceEvent;
+    if (listeners.size === 0 && win.__novaNativeVoiceEvent) {
+      delete win.__novaNativeVoiceEvent;
     }
   };
 }
@@ -102,10 +142,10 @@ export function subscribeNativeVoiceEvents(
 export function registerRemoteVoiceTrigger(handler: () => void): () => void {
   const win = getBridgeWindow();
   if (!win) return () => {};
-  win.__yilmazTriggerRemoteVoice = handler;
+  win.__novaTriggerRemoteVoice = handler;
   return () => {
-    if (win.__yilmazTriggerRemoteVoice === handler) {
-      delete win.__yilmazTriggerRemoteVoice;
+    if (win.__novaTriggerRemoteVoice === handler) {
+      delete win.__novaTriggerRemoteVoice;
     }
   };
 }

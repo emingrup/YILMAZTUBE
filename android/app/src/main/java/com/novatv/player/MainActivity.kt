@@ -1,4 +1,4 @@
-package yilmazgiller.tube
+package com.novatv.player
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -40,11 +40,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.URL
-import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
 
@@ -53,12 +48,12 @@ class MainActivity : ComponentActivity() {
     private var pendingNativeVoiceLang: String? = null
     private var pendingRemoteVoiceTrigger = false
     private var pageReady = false
+    private var webOverlayOpen = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var isNativeListening = false
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: FrameLayout? = null
-    private val httpExecutor = Executors.newFixedThreadPool(8)
 
     private val requestMicPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -86,6 +81,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    // TV Box remote microphone / search / assist hardware keys
     private val remoteMicKeyCodes = setOf(
         KeyEvent.KEYCODE_SEARCH,
         KeyEvent.KEYCODE_ASSIST,
@@ -122,22 +118,29 @@ class MainActivity : ComponentActivity() {
                         return
                     }
                     val view = webView
+                    if (view != null && webOverlayOpen) {
+                        view.evaluateJavascript(
+                            "window.__novaBack && window.__novaBack();",
+                            null
+                        )
+                        return
+                    }
                     if (view != null && view.canGoBack()) {
                         view.goBack()
-                    } else {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
+                        return
                     }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
                 }
             }
         )
 
         setContent {
-            YilmazTubeScreen(
+            NovaPlayerScreen(
                 onWebViewReady = { view ->
                     webView = view
-                    view.addJavascriptInterface(NativeVoiceBridge(), "YilmazNativeVoice")
-                    view.addJavascriptInterface(NativeHttpBridge(), "YilmazNativeHttp")
+                    view.addJavascriptInterface(NativeVoiceBridge(), "NovaNativeVoice")
+                    view.addJavascriptInterface(NativeBridge(), "NovaNative")
                     view.requestFocus()
                 },
                 onPageReady = {
@@ -167,6 +170,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Capture the remote mic/search/assist keys before Android can hand them to Google Assistant.
+    // Pressing the remote microphone key always locks back into NovaTV Player and opens the assistant.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode in remoteMicKeyCodes) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -180,199 +185,45 @@ class MainActivity : ComponentActivity() {
     private fun triggerRemoteVoiceInApp() {
         runOnUiThread {
             val view = webView ?: return@runOnUiThread
+            view.bringToFront()
+            view.requestFocus()
             view.evaluateJavascript(
-                "window.__yilmazTriggerRemoteVoice && window.__yilmazTriggerRemoteVoice();",
+                "window.__novaTriggerRemoteVoice && window.__novaTriggerRemoteVoice();",
                 null
             )
         }
     }
 
-    private fun isTrustedLocalOrigin(): Boolean {
-        val url = webView?.url ?: return false
-        return url.startsWith("https://appassets.androidplatform.net")
-    }
-
-    private fun isBlockedHost(host: String): Boolean {
-        val lower = host.lowercase().trim()
-        if (lower.isEmpty() || lower == "localhost" || lower.endsWith(".local")) return true
-        return runCatching {
-            val addrs = InetAddress.getAllByName(lower)
-            addrs.any { addr ->
-                addr.isLoopbackAddress ||
-                    addr.isLinkLocalAddress ||
-                    addr.isAnyLocalAddress ||
-                    addr.isSiteLocalAddress ||
-                    addr.isMulticastAddress
-            }
-        }.getOrDefault(false)
-    }
-
-    private fun resolveNativeHttp(requestId: String, payload: JSONObject) {
-        val safeId = JSONObject.quote(requestId)
-        val safePayload = payload.toString()
-        runOnUiThread {
-            val view = webView ?: return@runOnUiThread
-            view.evaluateJavascript(
-                "window.__yilmazNativeHttpResolve && window.__yilmazNativeHttpResolve($safeId, $safePayload);",
-                null
-            )
-        }
-    }
-
-    private fun executeNativeHttpRequest(
-        requestId: String,
-        rawUrl: String,
-        method: String,
-        headersJson: String?,
-        body: String?
-    ) {
-        runOnUiThread {
-            if (!isTrustedLocalOrigin()) {
-                resolveNativeHttp(
-                    requestId,
-                    JSONObject()
-                        .put("ok", false)
-                        .put("status", 403)
-                        .put("error", "Untrusted origin")
-                )
-                return@runOnUiThread
-            }
-
-            httpExecutor.execute {
-                try {
-                    var currentUrl = rawUrl.trim()
-                    val cleanMethod = method.uppercase().ifEmpty { "GET" }
-                    if (cleanMethod != "GET" && cleanMethod != "POST" && cleanMethod != "HEAD") {
-                        resolveNativeHttp(
-                            requestId,
-                            JSONObject().put("ok", false).put("status", 405).put("error", "Method not allowed")
-                        )
-                        return@execute
-                    }
-
-                    val maxRedirects = 5
-                    var conn: HttpURLConnection? = null
-                    var statusCode = 0
-                    var finalUrl = currentUrl
-
-                    for (hop in 0..maxRedirects) {
-                        val parsed = URL(currentUrl)
-                        val proto = parsed.protocol.lowercase()
-                        if (proto != "https" && proto != "http") {
-                            throw SecurityException("Unsupported protocol")
-                        }
-                        if (isBlockedHost(parsed.host)) {
-                            throw SecurityException("Blocked private host")
-                        }
-
-                        conn = (parsed.openConnection() as HttpURLConnection).apply {
-                            instanceFollowRedirects = false
-                            connectTimeout = 9000
-                            readTimeout = 12000
-                            requestMethod = if (hop == 0) cleanMethod else "GET"
-                            setRequestProperty(
-                                "User-Agent",
-                                "Mozilla/5.0 (Linux; Android 12; TV Box) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-                            )
-                            setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
-                            setRequestProperty("Accept", "application/json, text/html, text/plain, */*")
-
-                            if (hop == 0 && !headersJson.isNullOrBlank()) {
-                                runCatching {
-                                    val hObj = JSONObject(headersJson)
-                                    val keys = hObj.keys()
-                                    while (keys.hasNext()) {
-                                        val k = keys.next()
-                                        val lower = k.lowercase()
-                                        if (lower != "host" && lower != "content-length" && lower != "connection") {
-                                            setRequestProperty(k, hObj.optString(k, ""))
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (hop == 0 && cleanMethod == "POST" && !body.isNullOrEmpty()) {
-                                doOutput = true
-                                val bytes = body.toByteArray(Charsets.UTF_8)
-                                outputStream.use { out -> out.write(bytes) }
-                            }
-                        }
-
-                        statusCode = conn.responseCode
-                        finalUrl = currentUrl
-                        if (statusCode in 300..399) {
-                            val location = conn.getHeaderField("Location")
-                            conn.disconnect()
-                            if (location.isNullOrBlank()) break
-                            currentUrl = URL(parsed, location).toString()
-                            continue
-                        }
-                        break
-                    }
-
-                    val activeConn = conn ?: throw IllegalStateException("Connection failed")
-                    val contentType = activeConn.contentType ?: "text/plain; charset=utf-8"
-                    val stream = runCatching {
-                        if (statusCode >= 400) activeConn.errorStream else activeConn.inputStream
-                    }.getOrNull()
-
-                    val maxBytes = 2 * 1024 * 1024
-                    val text = if (stream != null && cleanMethod != "HEAD") {
-                        stream.use { input ->
-                            val out = ByteArrayOutputStream()
-                            val buf = ByteArray(8192)
-                            var total = 0
-                            while (total < maxBytes) {
-                                val read = input.read(buf, 0, minOf(buf.size, maxBytes - total))
-                                if (read <= 0) break
-                                out.write(buf, 0, read)
-                                total += read
-                            }
-                            out.toString(Charsets.UTF_8.name())
-                        }
-                    } else {
-                        ""
-                    }
-                    activeConn.disconnect()
-
-                    resolveNativeHttp(
-                        requestId,
-                        JSONObject()
-                            .put("ok", statusCode in 200..299)
-                            .put("status", statusCode)
-                            .put("finalUrl", finalUrl)
-                            .put("contentType", contentType)
-                            .put("text", text)
-                    )
-                } catch (e: Exception) {
-                    resolveNativeHttp(
-                        requestId,
-                        JSONObject()
-                            .put("ok", false)
-                            .put("status", 0)
-                            .put("error", e.message ?: "Network error")
-                    )
-                }
+    private fun launchYouTubeApp() {
+        val candidates = listOf(
+            "com.google.android.youtube.tv",
+            "com.google.android.youtube"
+        )
+        for (pkg in candidates) {
+            val launchIntent = runCatching { packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                val started = runCatching { startActivity(launchIntent) }.isSuccess
+                if (started) return
             }
         }
+        // Fallback: open YouTube TV web page in the TV Box browser
+        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/tv")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(webIntent) }
     }
 
-    inner class NativeHttpBridge {
+    inner class NativeBridge {
         @JavascriptInterface
-        fun request(
-            requestId: String,
-            url: String,
-            method: String?,
-            headersJson: String?,
-            body: String?
-        ) {
-            executeNativeHttpRequest(
-                requestId = requestId,
-                rawUrl = url,
-                method = method ?: "GET",
-                headersJson = headersJson,
-                body = body
-            )
+        fun openYoutube(): Boolean {
+            runOnUiThread { launchYouTubeApp() }
+            return true
+        }
+
+        @JavascriptInterface
+        fun setOverlayOpen(open: Boolean) {
+            webOverlayOpen = open
         }
     }
 
@@ -381,7 +232,7 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
             val view = webView ?: return@runOnUiThread
             view.evaluateJavascript(
-                "window.__yilmazNativeVoiceEvent && window.__yilmazNativeVoiceEvent($safeJson);",
+                "window.__novaNativeVoiceEvent && window.__novaNativeVoiceEvent($safeJson);",
                 null
             )
         }
@@ -408,7 +259,6 @@ class MainActivity : ComponentActivity() {
 
     private fun startNativeSpeech(langTag: String) {
         runOnUiThread {
-            if (!isTrustedLocalOrigin()) return@runOnUiThread
             val granted = ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.RECORD_AUDIO
@@ -669,7 +519,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         cancelNativeSpeech()
-        httpExecutor.shutdownNow()
         pendingPermissionRequest?.deny()
         pendingPermissionRequest = null
         webView?.destroy()
@@ -680,7 +529,7 @@ class MainActivity : ComponentActivity() {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun YilmazTubeScreen(
+private fun NovaPlayerScreen(
     onWebViewReady: (WebView) -> Unit,
     onPageReady: () -> Unit,
     onAttachContainer: (FrameLayout) -> Unit,
@@ -691,10 +540,10 @@ private fun YilmazTubeScreen(
     AndroidView(
         modifier = Modifier
             .fillMaxSize()
-            .background(ComposeColor(0xFF0C0C0E)),
+            .background(ComposeColor(0xFF050506)),
         factory = { context ->
             val root = FrameLayout(context).apply {
-                setBackgroundColor(Color.parseColor("#0C0C0E"))
+                setBackgroundColor(Color.parseColor("#050506"))
             }
 
             val assetLoader = WebViewAssetLoader.Builder()
@@ -702,7 +551,7 @@ private fun YilmazTubeScreen(
                 .build()
 
             val webView = WebView(context).apply {
-                setBackgroundColor(Color.parseColor("#0C0C0E"))
+                setBackgroundColor(Color.parseColor("#050506"))
                 isFocusable = true
                 isFocusableInTouchMode = true
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -729,8 +578,19 @@ private fun YilmazTubeScreen(
                         }
                         val scheme = uri.scheme?.lowercase() ?: ""
                         if (scheme == "https" || scheme == "http") {
-                            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            val host = uri.host?.lowercase() ?: ""
+                            val intent = if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
+                                val ytLaunch = runCatching {
+                                    packageManager.getLaunchIntentForPackage("com.google.android.youtube.tv")
+                                        ?: packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                                }.getOrNull()
+                                (ytLaunch ?: Intent(Intent.ACTION_VIEW, uri)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            } else {
+                                Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
                             }
                             runCatching { context.startActivity(intent) }
                             return true
