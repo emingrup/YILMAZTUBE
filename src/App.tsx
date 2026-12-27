@@ -17,6 +17,7 @@ import { LibraryView } from './components/LibraryView';
 import { SeriesMoviesView } from './components/SeriesMoviesView';
 import { Sidebar } from './components/Sidebar';
 import { PlayerView, type PlayerHandle } from './components/PlayerView';
+import { RepoSectionView } from './components/RepoSectionView';
 import { SettingsView } from './components/SettingsView';
 import { VoiceAssistantPanel } from './components/VoiceAssistantPanel';
 import {
@@ -361,6 +362,11 @@ export function App() {
   const [history, setHistory] = useState<VideoItem[]>(() => loadVideoList(STORAGE_HISTORY_KEY));
 
   const [activeSection, setActiveSection] = useState<SidebarSection>('home');
+  const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
+  const activeRepoIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeRepoIdRef.current = activeRepoId;
+  }, [activeRepoId]);
   const [dockVisible, setDockVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<VideoItem[]>([]);
@@ -653,37 +659,47 @@ export function App() {
       adblockEnabled: boolean,
       preferFullLength = false,
       mode: MediaSearchMode = 'all',
-      provider: MediaProviderFilter = 'all'
+      provider: MediaProviderFilter = 'all',
+      overrideExternalSites?: Array<{
+        url: string;
+        name: string;
+        isRepo?: boolean;
+        repoName?: string;
+      }>
     ): Promise<VideoItem[]> => {
       const trimmed = query.trim();
       if (!trimmed) return [];
       searchAbortRef.current?.abort();
       const seq = ++searchSeqRef.current;
 
-      const activeExternalSites = [
-        ...externalRepos
-          .filter((r) => r.enabled)
-          .flatMap((r) =>
-            r.providers
-              .map((p) => ({
-                url:
-                  p.siteUrl ||
-                  (p.url && !/\.cs3(\?|$)/i.test(p.url) ? p.url : ''),
-                name: p.name || r.name,
-                isRepo: true,
-                repoName: r.name,
-              }))
-              .filter((entry) => entry.url && isSafeHttpUrl(entry.url.replace(/\{query\}|%s/gi, 'test')))
-          ),
-        ...externalSites
-          .filter((s) => s.enabled)
-          .map((s) => ({
-            url: s.url,
-            name: s.name,
-            isRepo: false,
-            repoName: undefined as string | undefined,
-          })),
-      ].slice(0, 48);
+      const activeExternalSites = overrideExternalSites
+        ? overrideExternalSites.slice(0, 48)
+        : [
+            ...externalRepos
+              .filter((r) => r.enabled)
+              .flatMap((r) =>
+                r.providers
+                  .map((p) => ({
+                    url:
+                      p.siteUrl ||
+                      (p.url && !/\.cs3(\?|$)/i.test(p.url) ? p.url : ''),
+                    name: p.name || r.name,
+                    isRepo: true,
+                    repoName: r.name,
+                  }))
+                  .filter((entry) =>
+                    entry.url && isSafeHttpUrl(entry.url.replace(/\{query\}|%s/gi, 'test'))
+                  )
+              ),
+            ...externalSites
+              .filter((s) => s.enabled)
+              .map((s) => ({
+                url: s.url,
+                name: s.name,
+                isRepo: false,
+                repoName: undefined as string | undefined,
+              })),
+          ].slice(0, 48);
 
       const sitesKey = activeExternalSites.map((s) => `${s.isRepo ? 'R' : 'S'}:${s.url}`).join('|');
       const cacheKey = `${trimmed.toLocaleLowerCase('tr-TR')}|${adblockEnabled ? 1 : 0}|${
@@ -945,6 +961,8 @@ export function App() {
 
   const handleSelectSection = useCallback(
     (section: SidebarSection) => {
+      setActiveRepoId(null);
+      activeRepoIdRef.current = null;
       setCurrentVideo(null);
       setFillScreen(false);
       setActiveSection(section);
@@ -1275,23 +1293,62 @@ export function App() {
     [notify]
   );
 
+  const buildRepoSiteTargets = useCallback((repo: ExternalRepo) => {
+    return repo.providers
+      .map((p) => ({
+        url: p.siteUrl || (p.url && !/\.cs3(\?|$)/i.test(p.url) ? p.url : ''),
+        name: p.name || repo.name,
+        isRepo: true,
+        repoName: repo.name,
+      }))
+      .filter(
+        (entry) =>
+          entry.url && isSafeHttpUrl(entry.url.replace(/\{query\}|%s/gi, 'test'))
+      );
+  }, []);
+
+  const handleSelectRepo = useCallback((repoId: string) => {
+    setCurrentVideo(null);
+    setFillScreen(false);
+    setActiveRepoId(repoId);
+    activeRepoIdRef.current = repoId;
+    setResults([]);
+    setSearchError(null);
+    setDockVisible(false);
+  }, []);
+
   const handleToggleRepo = useCallback((repoId: string) => {
     setExternalRepos((prev) =>
       prev.map((r) => (r.id === repoId ? { ...r, enabled: !r.enabled } : r))
     );
+    if (activeRepoIdRef.current === repoId) {
+      setActiveRepoId(null);
+      activeRepoIdRef.current = null;
+      setActiveSection('home');
+    }
   }, []);
 
   const handleRemoveRepo = useCallback(
     (repoId: string) => {
       setExternalRepos((prev) => prev.filter((r) => r.id !== repoId));
-      notify('Harici repo kaldırıldı.');
+      if (activeRepoIdRef.current === repoId) {
+        setActiveRepoId(null);
+        activeRepoIdRef.current = null;
+        setActiveSection('home');
+      }
+      notify('Harici repo ve sol menü bölümü kaldırıldı.');
     },
     [notify]
   );
 
   const handleClearRepos = useCallback(() => {
     setExternalRepos([]);
-    notify('Tüm harici repolar temizlendi.');
+    if (activeRepoIdRef.current !== null) {
+      setActiveRepoId(null);
+      activeRepoIdRef.current = null;
+      setActiveSection('home');
+    }
+    notify('Tüm harici repolar ve sol menü bölümleri temizlendi.');
   }, [notify]);
 
   const libraryFilteredVideos =
@@ -1372,23 +1429,40 @@ export function App() {
       switch (cmd.actionType) {
         case 'search': {
           const q = (cmd.query || '').trim();
-          const provider = cmd.providerFilter ?? 'all';
+          const currentRepoId = activeRepoIdRef.current;
+          const currentRepo = currentRepoId
+            ? externalRepos.find((r) => r.id === currentRepoId && r.enabled) || null
+            : null;
+          // Inside a repo section, voice commands ALWAYS search strictly inside repos!
+          const provider: MediaProviderFilter = currentRepo ? 'non_youtube' : (cmd.providerFilter ?? 'all');
+          const scopedSites = currentRepo
+            ? (() => {
+                const own = buildRepoSiteTargets(currentRepo);
+                if (own.length > 0) return own;
+                return externalRepos
+                  .filter((r) => r.enabled)
+                  .flatMap((r) => buildRepoSiteTargets(r));
+              })()
+            : undefined;
           if (q) {
             setSearchQuery(q);
             setMediaQuery(q);
             setMediaProvider(provider);
             setCurrentVideo(null);
             setFillScreen(false);
-            setActiveSection(cmd.askWhichToOpen && provider !== 'youtube' ? 'series_movies' : 'search');
+            if (!currentRepo) {
+              setActiveSection(cmd.askWhichToOpen && provider !== 'youtube' ? 'series_movies' : 'search');
+            }
             setDockVisible(false);
             const found = await performSearch(
               q,
               settings.adblockEnabled,
               Boolean(cmd.preferFullLength),
               'all',
-              provider
+              provider,
+              scopedSites
             );
-            if (cmd.askWhichToOpen) {
+            if (cmd.askWhichToOpen || currentRepo) {
               lastRepoResultsRef.current = found;
               lastRepoChoicesRef.current = found.slice(0, 12).map((v, idx) => ({
                 index: idx + 1,
@@ -1403,13 +1477,28 @@ export function App() {
               lastRepoResultsRef.current = [];
               lastRepoChoicesRef.current = [];
             }
-            return `Arama: ${q}${providerBadgeReplyNote(cmd.providerFilter)}`;
+            return currentRepo
+              ? `${currentRepo.name} içinde: ${q}`
+              : `Arama: ${q}${providerBadgeReplyNote(cmd.providerFilter)}`;
           }
           return 'Arama';
         }
         case 'play_query': {
           const q = (cmd.query || '').trim();
-          const provider = cmd.providerFilter ?? 'all';
+          const currentRepoId = activeRepoIdRef.current;
+          const currentRepo = currentRepoId
+            ? externalRepos.find((r) => r.id === currentRepoId && r.enabled) || null
+            : null;
+          const provider: MediaProviderFilter = currentRepo ? 'non_youtube' : (cmd.providerFilter ?? 'all');
+          const scopedSites = currentRepo
+            ? (() => {
+                const own = buildRepoSiteTargets(currentRepo);
+                if (own.length > 0) return own;
+                return externalRepos
+                  .filter((r) => r.enabled)
+                  .flatMap((r) => buildRepoSiteTargets(r));
+              })()
+            : undefined;
           if (cmd.quality) {
             handleUpdateSettings({ preferredQuality: cmd.quality });
           }
@@ -1421,17 +1510,18 @@ export function App() {
               settings.adblockEnabled,
               Boolean(cmd.preferFullLength),
               'all',
-              provider
+              provider,
+              scopedSites
             );
             if (found.length > 0) {
-              setActiveSection('search');
+              if (!currentRepo) setActiveSection('search');
               openVideo(found[0]);
               return cmd.quality
                 ? `${found[0].title} (${qualityDisplayLabel(cmd.quality)})`
-                : `Oynatılıyor: ${found[0].title}${providerBadgeReplyNote(cmd.providerFilter)}`;
+                : `Oynatılıyor: ${found[0].title}${currentRepo ? ` (${currentRepo.name})` : providerBadgeReplyNote(cmd.providerFilter)}`;
             }
             setCurrentVideo(null);
-            setActiveSection('search');
+            if (!currentRepo) setActiveSection('search');
           }
           return 'Oynatma';
         }
@@ -1836,6 +1926,8 @@ export function App() {
       handleCreateFolderAndAssign,
       handleSearchRepos,
       handleImportRepo,
+      externalRepos,
+      buildRepoSiteTargets,
       applyFullscreen,
       toggleFillScreen,
       applyOrientation,
@@ -2413,7 +2505,10 @@ export function App() {
     applyFullscreen,
   ]);
 
-  const showSearchBar = activeSection === 'home' || activeSection === 'search';
+  const activeRepo = activeRepoId
+    ? externalRepos.find((r) => r.id === activeRepoId && r.enabled) || null
+    : null;
+  const showSearchBar = !activeRepo && (activeSection === 'home' || activeSection === 'search');
   const hideChromeForFill = Boolean(currentVideo && fillScreen);
   const isVoiceButtonListening =
     assistantListening || (settings.wakeWordEnabled && wakeWordStatus === 'listening');
@@ -2421,21 +2516,24 @@ export function App() {
   return (
     <div
       ref={appContainerRef}
-      className="flex h-dvh w-full flex-col overflow-hidden bg-[#090a0f] text-[#f5f5f7] md:flex-row"
+      className="flex h-dvh w-full flex-col overflow-hidden bg-[#0c0c0e] text-[#f5f5f7] md:flex-row"
     >
       {!hideChromeForFill && (
         <Sidebar
           activeSection={activeSection}
+          activeRepoId={activeRepo ? activeRepo.id : null}
+          repos={externalRepos}
           menuLockEnabled={settings.menuLockEnabled}
           onSelectSection={handleSelectSection}
+          onSelectRepo={handleSelectRepo}
           onOpenDock={() => setDockVisible((v) => !v)}
         />
       )}
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* In-flow Top Bar (zero overlap on any viewport) */}
+        {/* macOS Dark + YouTube TV Top Bar */}
         {!hideChromeForFill && (
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#0b0d14]/85 px-4 py-3 sm:px-6">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#141418]/92 px-4 py-2.5 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <img
                 src="/icon.png"
@@ -2443,7 +2541,11 @@ export function App() {
                 className="h-7 w-7 shrink-0 rounded-lg object-contain md:hidden"
               />
               <h1 className="truncate text-lg font-bold tracking-tight text-white sm:text-xl">
-                {currentVideo ? currentVideo.title : SECTION_TITLES[activeSection]}
+                {currentVideo
+                  ? currentVideo.title
+                  : activeRepo
+                    ? activeRepo.name
+                    : SECTION_TITLES[activeSection]}
               </h1>
             </div>
 
@@ -2597,9 +2699,44 @@ export function App() {
             onAutoFallback={handlePlayerFallback}
             onNotify={notify}
           />
-        ) : activeSection === 'settings' ? (
+        ) : activeSection === 'settings' && !activeRepo ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <SettingsView settings={settings} onUpdate={handleUpdateSettings} />
+            <SettingsView
+              settings={settings}
+              externalRepos={externalRepos}
+              repoLoading={repoLoading}
+              onUpdate={handleUpdateSettings}
+              onImportRepo={handleImportRepo}
+              onToggleRepo={handleToggleRepo}
+              onRemoveRepo={handleRemoveRepo}
+              onClearRepos={handleClearRepos}
+              onOpenRepoSection={handleSelectRepo}
+            />
+          </div>
+        ) : activeRepo ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
+            <RepoSectionView
+              repo={activeRepo}
+              results={results}
+              library={library}
+              loading={loading}
+              error={searchError}
+              voiceListening={isVoiceButtonListening}
+              onSearchInRepo={(q) => {
+                const own = buildRepoSiteTargets(activeRepo);
+                const targets =
+                  own.length > 0
+                    ? own
+                    : externalRepos
+                        .filter((r) => r.enabled)
+                        .flatMap((r) => buildRepoSiteTargets(r));
+                void performSearch(q, settings.adblockEnabled, true, 'all', 'non_youtube', targets);
+              }}
+              onOpenVoice={() => openVoiceAssistant(true)}
+              onOpenVideo={openVideo}
+              onToggleSave={handleToggleSave}
+              onRemoveRepo={handleRemoveRepo}
+            />
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">

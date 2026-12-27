@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --color-tv-bg: #090a0f;
-  --color-tv-dock: rgba(24, 26, 34, 0.95);
-  --color-tv-surface: #14161f;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
+  --color-tv-bg: #0c0c0e;
+  --color-tv-dock: rgba(24, 24, 29, 0.94);
+  --color-tv-surface: #16161b;
   --color-tv-focus: #0a84ff;
-  --color-tv-download: #e62117;
-  --color-tv-input-focus: #32d74b;
+  --color-tv-download: #ff2d20;
+  --color-tv-input-focus: #30d158;
 }
 
 @layer base {
@@ -17,9 +17,10 @@
     height: 100%;
     width: 100%;
     font-family: var(--font-sans);
-    background-color: #090a0f;
+    background-color: #0c0c0e;
     color: #f5f5f7;
     overflow: hidden;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
@@ -28,17 +29,17 @@
   transform: none;
 }
 
-/* Clear 10-foot TV Box & keyboard focus ring across all interactive controls */
+/* Ultra-fast YouTube TV + macOS focus ring for TV Box D-pad & keyboard */
 [data-tv-focusable="true"]:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px rgba(10, 132, 255, 0.45);
+  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.42);
 }
 
-/* TV-friendly dark scrollbars */
+/* Sleek macOS dark scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {

@@ -19,14 +19,32 @@ import {
   Radio,
   Check,
   RotateCcw,
+  Package,
+  Plus,
+  Trash2,
+  Power,
+  ArrowUpRight,
 } from 'lucide-react';
 import { ADS, AD_PATHS, AD_KEYS } from '../lib/tvEngine';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../lib/voiceAgent';
-import type { DownloadFormat, EngineSettings, VideoQuality, VoiceStyle } from '../types';
+import type {
+  DownloadFormat,
+  EngineSettings,
+  ExternalRepo,
+  VideoQuality,
+  VoiceStyle,
+} from '../types';
 
 interface SettingsViewProps {
   settings: EngineSettings;
+  externalRepos: ExternalRepo[];
+  repoLoading?: boolean;
   onUpdate: (patch: Partial<EngineSettings>) => void;
+  onImportRepo: (url: string, name?: string) => Promise<ExternalRepo | null>;
+  onToggleRepo: (repoId: string) => void;
+  onRemoveRepo: (repoId: string) => void;
+  onClearRepos: () => void;
+  onOpenRepoSection: (repoId: string) => void;
 }
 
 const QUALITY_CHOICES: Array<{ value: VideoQuality; label: string }> = [
@@ -58,13 +76,36 @@ const VOICE_STYLE_CHOICES: Array<{ value: VoiceStyle; label: string; hint: strin
 
 const WAKE_WORD_PRESETS: string[] = ['Hey', 'Merhaba', 'Selam', 'Asistan', 'Nova'];
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdate }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  externalRepos,
+  repoLoading = false,
+  onUpdate,
+  onImportRepo,
+  onToggleRepo,
+  onRemoveRepo,
+  onClearRepos,
+  onOpenRepoSection,
+}) => {
   const activeWakeWord = sanitizeWakeWord(settings.wakeWord);
   const [wakeDraft, setWakeDraft] = useState(activeWakeWord);
   const [wakeSavedNotice, setWakeSavedNotice] = useState(false);
   const [testUrl, setTestUrl] = useState('');
   const [checkResult, setCheckResult] = useState<{ url: string; blocked: boolean } | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [repoUrlDraft, setRepoUrlDraft] = useState('');
+  const [repoNameDraft, setRepoNameDraft] = useState('');
+
+  const handleAddRepoSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = repoUrlDraft.trim();
+    if (!url) return;
+    const imported = await onImportRepo(url, repoNameDraft.trim() || undefined);
+    if (imported) {
+      setRepoUrlDraft('');
+      setRepoNameDraft('');
+    }
+  };
 
   useEffect(() => {
     setWakeDraft(activeWakeWord);
@@ -207,9 +248,141 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdate }
       <div>
         <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Motor Ayarları</h2>
         <p className="mt-1 text-sm text-white/60">
-          NovaTV Stream çekirdek filtre, sesli ajan (&quot;{activeWakeWord}&quot;), yazılı sohbet penceresi, ses sentezi, kalite ve indirme davranışlarını yönetin.
+          Yılmaz Tube çekirdek filtre, harici repolar, sesli ajan (&quot;{activeWakeWord}&quot;), ses sentezi, kalite ve indirme davranışlarını yönetin.
         </p>
       </div>
+
+      {/* Harici Repo Ekle / Kaldır (Sol menüde otomatik bölüm açar/kaldırır) */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#16161b] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0a84ff]/15 text-[#0a84ff]">
+              <Package className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">Harici Repolar</h3>
+              <p className="text-xs text-white/55">
+                Eklenen aktif repolar sol menüde otomatik bölüm oluşturur; kaldırılınca veya kapatılınca otomatik kalkar.
+              </p>
+            </div>
+          </div>
+
+          {externalRepos.length > 0 && (
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={onClearRepos}
+              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#ff453a]/35 bg-[#ff453a]/10 px-3 py-1.5 text-xs font-bold text-[#ff8a80] transition-colors duration-100 hover:bg-[#ff453a]/25 hover:text-white focus:outline-none"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Tümünü Kaldır</span>
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={(e) => void handleAddRepoSubmit(e)} className="mt-4 flex flex-wrap gap-2.5">
+          <input
+            type="url"
+            data-tv-focusable="true"
+            value={repoUrlDraft}
+            onChange={(e) => setRepoUrlDraft(e.target.value)}
+            placeholder="Repo URL (GitHub, repo.json, plugins.json veya M3U)"
+            className="min-h-[44px] min-w-[220px] flex-1 rounded-xl border border-white/[0.12] bg-[#0c0c0e] px-3.5 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#30d158] focus:outline-none"
+          />
+          <input
+            type="text"
+            data-tv-focusable="true"
+            value={repoNameDraft}
+            onChange={(e) => setRepoNameDraft(e.target.value)}
+            placeholder="Bölüm adı (isteğe bağlı)"
+            className="min-h-[44px] w-full rounded-xl border border-white/[0.12] bg-[#0c0c0e] px-3.5 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#30d158] focus:outline-none sm:w-48"
+          />
+          <button
+            type="submit"
+            disabled={repoLoading || !repoUrlDraft.trim()}
+            data-tv-focusable="true"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0a84ff] px-4 py-2 text-sm font-bold text-white transition-colors duration-100 hover:brightness-110 disabled:opacity-50 focus:outline-none"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{repoLoading ? 'Ekleniyor...' : 'Repo Ekle'}</span>
+          </button>
+        </form>
+
+        <div className="mt-4 space-y-2">
+          {externalRepos.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-white/[0.1] bg-[#0c0c0e]/60 px-4 py-4 text-center text-xs text-white/50">
+              Henüz repo eklenmedi. Eklediğiniz her repo sol menüde kendi bölümünü açacaktır.
+            </div>
+          ) : (
+            externalRepos.map((repo) => (
+              <div
+                key={repo.id}
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${
+                  repo.enabled
+                    ? 'border-[#30d158]/35 bg-[#30d158]/[0.06]'
+                    : 'border-white/[0.08] bg-[#0c0c0e]/60'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-bold text-white">{repo.name}</span>
+                    <span
+                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                        repo.enabled
+                          ? 'bg-[#30d158]/20 text-[#9ef5aa]'
+                          : 'bg-white/10 text-white/50'
+                      }`}
+                    >
+                      {repo.enabled ? 'Sol Menüde Aktif' : 'Gizli'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-white/45">
+                    {repo.providers.length} bölüm · {repo.url}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {repo.enabled && (
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      onClick={() => onOpenRepoSection(repo.id)}
+                      className="flex min-h-[34px] items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition-colors duration-100 hover:bg-[#0a84ff] focus:outline-none"
+                    >
+                      <span>Aç</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => onToggleRepo(repo.id)}
+                    title={repo.enabled ? 'Sol menüden gizle' : 'Sol menüde göster'}
+                    className={`flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors duration-100 focus:outline-none ${
+                      repo.enabled
+                        ? 'border-[#30d158]/40 bg-[#30d158]/15 text-[#9ef5aa]'
+                        : 'border-white/15 bg-white/5 text-white/70 hover:text-white'
+                    }`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    <span>{repo.enabled ? 'Kapat' : 'Açık Yap'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => onRemoveRepo(repo.id)}
+                    title="Repoyu ve sol menü bölümünü kaldır"
+                    className="flex min-h-[34px] items-center gap-1 rounded-lg border border-[#ff453a]/35 bg-[#ff453a]/12 px-2.5 py-1 text-xs font-semibold text-[#ff8a80] transition-colors duration-100 hover:bg-[#ff453a]/30 hover:text-white focus:outline-none"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Kaldır</span>
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
 
       <div className="grid gap-3 md:grid-cols-2">
         {toggles.map((item) => {

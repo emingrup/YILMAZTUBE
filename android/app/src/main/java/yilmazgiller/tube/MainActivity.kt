@@ -691,10 +691,10 @@ private fun YilmazTubeScreen(
     AndroidView(
         modifier = Modifier
             .fillMaxSize()
-            .background(ComposeColor(0xFF090A0F)),
+            .background(ComposeColor(0xFF0C0C0E)),
         factory = { context ->
             val root = FrameLayout(context).apply {
-                setBackgroundColor(Color.parseColor("#090A0F"))
+                setBackgroundColor(Color.parseColor("#0C0C0E"))
             }
 
             val assetLoader = WebViewAssetLoader.Builder()
@@ -702,7 +702,7 @@ private fun YilmazTubeScreen(
                 .build()
 
             val webView = WebView(context).apply {
-                setBackgroundColor(Color.parseColor("#090A0F"))
+                setBackgroundColor(Color.parseColor("#0C0C0E"))
                 isFocusable = true
                 isFocusableInTouchMode = true
                 overScrollMode = View.OVER_SCROLL_NEVER
