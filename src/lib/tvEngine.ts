@@ -152,7 +152,7 @@ export function isDirectMediaUrl(input: string): boolean {
   try {
     const url = new URL(input.trim());
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-    return /\.(mp4|webm|m4v|ogg|mov)$/i.test(url.pathname);
+    return /\.(mp4|webm|m4v|ogg|mov|m3u8)$/i.test(url.pathname);
   } catch {
     return false;
   }

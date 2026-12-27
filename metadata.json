@@ -1,5 +1,5 @@
 {
   "name": "NovaTV Stream",
-  "description": "YouTube TV-style media player with floating remote dock, AdBlock/SponsorBlock rules, Audio Guard, and sidebar focus lock.",
-  "requestFramePermissions": []
+  "description": "YouTube TV-style media player with floating remote dock, AdBlock/SponsorBlock rules, Audio Guard, sidebar focus lock, and built-in Turkish voice command agent.",
+  "requestFramePermissions": ["microphone"]
 }

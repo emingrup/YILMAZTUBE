@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import {
   Home,
+  Clapperboard,
   Search,
   Tv,
   FolderHeart,
@@ -22,8 +23,9 @@ interface NavEntry {
 
 const ALL_ENTRIES: NavEntry[] = [
   { id: 'home', label: 'Ana', icon: Home },
+  { id: 'series_movies', label: 'Dizi & Film', icon: Clapperboard },
   { id: 'search', label: 'Arama', icon: Search },
-  { id: 'subscriptions', label: 'Abonelikler', icon: Tv },
+  { id: 'subscriptions', label: 'Geçmiş', icon: Tv },
   { id: 'library', label: 'Kitaplık', icon: FolderHeart },
   { id: 'music', label: 'Müzik', icon: Music2 },
   { id: 'live', label: 'Canlı', icon: Radio },
@@ -47,15 +49,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenDock,
 }) => {
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const mobileRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const visibleEntries = menuLockEnabled
     ? ALL_ENTRIES.filter((entry) => !HIDE_MENU_RE.test(entry.label))
     : ALL_ENTRIES;
   itemRefs.current.length = visibleEntries.length;
+  mobileRefs.current.length = visibleEntries.length;
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+  const handleDesktopKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      e.stopPropagation();
       if (idx === visibleEntries.length - 1) {
         // Mirror main.py: lock ArrowDown on the last visible top item (Kitaplık)
         itemRefs.current[idx]?.focus();
@@ -64,6 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       itemRefs.current[idx + 1]?.focus();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      e.stopPropagation();
       if (idx > 0) {
         itemRefs.current[idx - 1]?.focus();
       }
@@ -71,28 +77,64 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside
-      aria-label="Sol Menü"
-      className="flex h-full w-20 shrink-0 flex-col items-center border-r border-white/8 bg-[#0b0d14] py-5 md:w-56 md:items-stretch md:px-3"
-    >
-      <button
-        type="button"
-        onClick={onOpenDock}
-        title="Kumanda Çubuğunu Aç (Tab / F1)"
-        className="mb-6 flex items-center justify-center gap-3 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-white/6 focus:outline-none focus:ring-2 focus:ring-[#0a84ff] md:justify-start md:px-3"
+    <>
+      {/* Desktop / Tablet / TV Box Sidebar */}
+      <aside
+        aria-label="Sol Menü"
+        className="hidden h-full w-20 shrink-0 flex-col items-center border-r border-white/8 bg-[#0b0d14] py-4 md:flex md:w-52 md:items-stretch md:px-3 lg:w-60"
       >
-        <img
-          src="/icon.png"
-          alt="NovaTV Stream"
-          className="h-9 w-9 shrink-0 rounded-xl object-contain"
-        />
-        <div className="hidden min-w-0 md:block">
-          <div className="truncate text-base font-bold tracking-tight text-white">NovaTV</div>
-          <div className="truncate text-[11px] font-medium text-white/45">Stream</div>
-        </div>
-      </button>
+        <button
+          type="button"
+          data-tv-focusable="true"
+          onClick={onOpenDock}
+          title="Kumanda Çubuğunu Aç (Tab / F1)"
+          className="mb-5 flex min-h-[44px] items-center justify-center gap-3 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-white/6 focus:outline-none md:justify-start md:px-3"
+        >
+          <img
+            src="/icon.png"
+            alt="Yılmaz Tube"
+            className="h-9 w-9 shrink-0 rounded-xl object-contain"
+          />
+          <div className="hidden min-w-0 md:block">
+            <div className="truncate text-base font-bold tracking-tight text-white">NovaTV</div>
+            <div className="truncate text-xs font-medium text-white/50">Stream</div>
+          </div>
+        </button>
 
-      <nav className="flex flex-1 flex-col gap-1.5 overflow-y-auto">
+        <nav className="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+          {visibleEntries.map((entry, idx) => {
+            const Icon = entry.icon;
+            const isActive = activeSection === entry.id;
+            return (
+              <button
+                key={entry.id}
+                ref={(el) => {
+                  itemRefs.current[idx] = el;
+                }}
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => onSelectSection(entry.id)}
+                onKeyDown={(e) => handleDesktopKeyDown(e, idx)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex min-h-[44px] items-center justify-center gap-3.5 rounded-2xl border-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition-all duration-150 focus:outline-none md:justify-start md:px-4 ${
+                  isActive
+                    ? 'border-white/20 bg-white/12 text-white'
+                    : 'border-transparent text-white/65 hover:bg-white/6 hover:text-white'
+                } focus:border-white focus:bg-[#0a84ff] focus:text-white`}
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="hidden truncate md:inline">{entry.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Mobile Bottom Navigation Bar (prevents sidebar squeezing on narrow viewports) */}
+      <nav
+        aria-label="Alt Menü"
+        className="order-last flex shrink-0 items-center gap-1 overflow-x-auto border-t border-white/10 bg-[#0b0d14] px-2 py-1.5 md:hidden"
+      >
         {visibleEntries.map((entry, idx) => {
           const Icon = entry.icon;
           const isActive = activeSection === entry.id;
@@ -100,24 +142,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               key={entry.id}
               ref={(el) => {
-                itemRefs.current[idx] = el;
+                mobileRefs.current[idx] = el;
               }}
               type="button"
+              data-tv-focusable="true"
               onClick={() => onSelectSection(entry.id)}
-              onKeyDown={(e) => handleKeyDown(e, idx)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex items-center justify-center gap-3.5 rounded-2xl border-2 px-3 py-3 text-sm font-semibold transition-all duration-150 focus:outline-none md:justify-start md:px-4 ${
+              className={`flex min-h-[44px] min-w-[64px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors focus:outline-none ${
                 isActive
-                  ? 'border-white/20 bg-white/12 text-white'
-                  : 'border-transparent text-white/60 hover:bg-white/6 hover:text-white'
-              } focus:border-white focus:bg-[#0a84ff] focus:text-white`}
+                  ? 'bg-white/14 text-white'
+                  : 'text-white/60 hover:bg-white/6 hover:text-white'
+              } focus:bg-[#0a84ff] focus:text-white`}
             >
-              <Icon className="h-5 w-5 shrink-0" />
-              <span className="hidden truncate md:inline">{entry.label}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{entry.label}</span>
             </button>
           );
         })}
       </nav>
-    </aside>
+    </>
   );
 };

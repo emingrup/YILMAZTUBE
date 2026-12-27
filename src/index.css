@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --color-tv-bg: #090a0f;
   --color-tv-dock: rgba(24, 26, 34, 0.95);
   --color-tv-surface: #14161f;
@@ -14,29 +15,24 @@
   body,
   #root {
     height: 100%;
+    width: 100%;
+    font-family: var(--font-sans);
     background-color: #090a0f;
     color: #f5f5f7;
     overflow: hidden;
   }
 }
 
-@keyframes dock-drop-in {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -95px) scale(0.96);
-  }
-  70% {
-    opacity: 1;
-    transform: translate(-50%, 6px) scale(1.01);
-  }
-  100% {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
+.animate-dock-in {
+  opacity: 1;
+  transform: none;
 }
 
-.animate-dock-in {
-  animation: dock-drop-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+/* Clear 10-foot TV Box & keyboard focus ring across all interactive controls */
+[data-tv-focusable="true"]:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(10, 132, 255, 0.45);
 }
 
 /* TV-friendly dark scrollbars */
@@ -56,4 +52,41 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
+}
+
+@keyframes rainbow-led-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.yilmaz-tube-led {
+  background-image: linear-gradient(
+    90deg,
+    #ff1744,
+    #ff9100,
+    #ffea00,
+    #00e676,
+    #00e5ff,
+    #2979ff,
+    #d500f9,
+    #ff1744
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: rainbow-led-shift 2.8s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.35))
+    drop-shadow(0 0 14px rgba(213, 0, 249, 0.25));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yilmaz-tube-led {
+    animation: none;
+  }
 }

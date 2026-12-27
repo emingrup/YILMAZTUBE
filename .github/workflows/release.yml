@@ -1,0 +1,91 @@
+name: Release Android APK & Linux AppImage
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Directly to Releases
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Install web dependencies & build identical UI
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Bundle backend server for Linux Electron AppImage
+        run: |
+          rm -rf electron/app
+          mkdir -p electron/app/dist
+          cp -r dist/* electron/app/dist/
+          npx --yes esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=electron/app/server.mjs
+
+      - name: Copy identical web UI into Android assets
+        run: |
+          rm -rf android/app/src/main/assets
+          mkdir -p android/app/src/main/assets
+          cp -r dist/* android/app/src/main/assets/
+
+      - name: Build Android APK (Kotlin + Jetpack, yilmazgiller.tube)
+        working-directory: android
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../YilmazTube-android-yilmazgiller.tube.apk
+
+      - name: Build Linux Electron AppImage
+        working-directory: electron
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --linux AppImage --publish never
+          cp release/YilmazTube-linux-x86_64.AppImage ../YilmazTube-linux-x86_64.AppImage
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish APK & AppImage directly to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Yılmaz Tube ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          make_latest: "true"
+          files: |
+            YilmazTube-android-yilmazgiller.tube.apk
+            YilmazTube-linux-x86_64.AppImage

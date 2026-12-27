@@ -1,0 +1,39 @@
+{
+  "name": "yilmaz-tube-desktop",
+  "productName": "Yılmaz Tube",
+  "version": "1.0.0",
+  "description": "Yılmaz Tube Linux Desktop (AppImage) — exact same UI and backend",
+  "main": "main.cjs",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "yilmazgiller.tube",
+    "productName": "Yılmaz Tube",
+    "artifactName": "YilmazTube-linux-x86_64.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "icon.png",
+      "app/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "asar": false,
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "icon": "icon.png",
+      "executableName": "yilmaz-tube"
+    }
+  }
+}
