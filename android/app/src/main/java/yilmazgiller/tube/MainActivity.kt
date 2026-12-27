@@ -212,18 +212,7 @@ private fun YilmazTubeScreen(
                 }
 
                 webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(
-                        view: WebView,
-                        request: WebResourceRequest
-                    ): WebResourceResponse? {
-                        return assetLoader.shouldInterceptRequest(request.url)
-                    }
-
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest
-                    ): Boolean {
-                        val uri: Uri = request.url
+                    private fun handleExternalUri(uri: Uri): Boolean {
                         if (uri.host == "appassets.androidplatform.net") {
                             return false
                         }
@@ -236,6 +225,28 @@ private fun YilmazTubeScreen(
                             return true
                         }
                         return true
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView,
+                        request: WebResourceRequest
+                    ): WebResourceResponse? {
+                        return assetLoader.shouldInterceptRequest(request.url)
+                    }
+
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest
+                    ): Boolean {
+                        return handleExternalUri(request.url)
+                    }
+
+                    @Suppress("OVERRIDE_DEPRECATION")
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        url: String
+                    ): Boolean {
+                        return handleExternalUri(Uri.parse(url))
                     }
                 }
 
