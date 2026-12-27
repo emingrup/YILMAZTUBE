@@ -25,6 +25,7 @@ import {
   isSafeHttpUrl,
 } from './lib/tvEngine';
 import { isRemoteMicrophoneEvent, moveSpatialFocus } from './lib/tvSpatialNav';
+import { registerRemoteVoiceTrigger } from './lib/nativeVoiceBridge';
 import { useWakeWord } from './lib/useWakeWord';
 import {
   DEFAULT_WAKE_WORD,
@@ -1359,6 +1360,12 @@ export function App() {
       setAutoListenTrigger((n) => n + 1);
     }
   }, []);
+
+  useEffect(() => {
+    return registerRemoteVoiceTrigger(() => {
+      openVoiceAssistant(true);
+    });
+  }, [openVoiceAssistant]);
 
   const executeAssistantCommand = useCallback(
     async (cmd: AssistantCommandResponse): Promise<string> => {

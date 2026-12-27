@@ -3,6 +3,12 @@ import { Mic, MicOff, Music, Plus, Send, Volume2, VolumeX, X, Loader2 } from 'lu
 import { captureMusicAudioClip } from '../lib/musicRecognizer';
 import { detectVoiceProviderCompletion } from '../lib/voiceAgent';
 import { isChimeProneDevice } from '../lib/useWakeWord';
+import {
+  cancelNativeVoice,
+  hasNativeVoiceBridge,
+  startNativeVoice,
+  subscribeNativeVoiceEvents,
+} from '../lib/nativeVoiceBridge';
 import type { AssistantMessage, RepoSearchCandidate } from '../types';
 
 interface SpeechRecognitionAlternativeLike {
@@ -115,6 +121,7 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
   const musicCancelledRef = useRef(false);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const nativeListeningRef = useRef(false);
   const isListeningRef = useRef(false);
   const submittedThisRunRef = useRef(false);
   const manualStopRef = useRef(false);
@@ -156,6 +163,10 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
       }
       recognitionRef.current = null;
     }
+    if (nativeListeningRef.current) {
+      nativeListeningRef.current = false;
+      cancelNativeVoice();
+    }
     committedPrefixRef.current = '';
     latestTranscriptRef.current = '';
     latestAlternativesRef.current = [];
@@ -188,10 +199,94 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
         }
         recognitionRef.current = null;
       }
+      if (nativeListeningRef.current) {
+        nativeListeningRef.current = false;
+        cancelNativeVoice();
+      }
       onSubmitUtterance(clean, alternatives && alternatives.length > 0 ? alternatives : [clean]);
     },
     [clearTimers, onSubmitUtterance]
   );
+
+  useEffect(() => {
+    if (!hasNativeVoiceBridge()) return;
+    return subscribeNativeVoiceEvents((ev) => {
+      if (ev.type === 'state') {
+        if (ev.state === 'listening') {
+          nativeListeningRef.current = true;
+          isListeningRef.current = true;
+          setIsListening(true);
+        } else {
+          nativeListeningRef.current = false;
+          isListeningRef.current = false;
+          setIsListening(false);
+        }
+        return;
+      }
+
+      if (ev.type === 'partial') {
+        const prefix = committedPrefixRef.current.trim();
+        const combined = [prefix, ev.text.trim()].filter(Boolean).join(' ').trim();
+        if (!combined) return;
+        latestTranscriptRef.current = combined;
+        latestAlternativesRef.current = [combined];
+        setLiveTranscript(combined);
+
+        if (silenceTimerRef.current !== null) {
+          window.clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+        const completion = detectVoiceProviderCompletion(combined);
+        if (completion !== null) {
+          const delayMs =
+            completion === 'tamam' ? 200 : completion === 'non_youtube' ? 350 : 900;
+          silenceTimerRef.current = window.setTimeout(() => {
+            if (latestTranscriptRef.current.trim()) {
+              submitCapturedTranscript(latestTranscriptRef.current, latestAlternativesRef.current);
+            }
+          }, delayMs);
+        }
+        return;
+      }
+
+      if (ev.type === 'result') {
+        clearTimers();
+        nativeListeningRef.current = false;
+        isListeningRef.current = false;
+        setIsListening(false);
+        if (submittedThisRunRef.current) return;
+        const prefix = committedPrefixRef.current.trim();
+        const primary = [prefix, ev.text.trim()].filter(Boolean).join(' ').trim();
+        const alts = Array.isArray(ev.alternatives) && ev.alternatives.length > 0
+          ? ev.alternatives.map((a) => [prefix, a.trim()].filter(Boolean).join(' ').trim()).filter(Boolean)
+          : [primary];
+        if (primary) {
+          submitCapturedTranscript(primary, Array.from(new Set([primary, ...alts])));
+        }
+        return;
+      }
+
+      if (ev.type === 'error') {
+        clearTimers();
+        nativeListeningRef.current = false;
+        isListeningRef.current = false;
+        setIsListening(false);
+        const pending = latestTranscriptRef.current.trim();
+        const pendingAlts = [...latestAlternativesRef.current];
+        if (pending && !submittedThisRunRef.current) {
+          submitCapturedTranscript(pending, pendingAlts);
+          return;
+        }
+        setMicStatus(ev.message);
+        if (showWindow) {
+          inputRef.current?.focus();
+        } else {
+          onNotify?.(ev.message);
+          onClose();
+        }
+      }
+    });
+  }, [clearTimers, submitCapturedTranscript, showWindow, onNotify, onClose]);
 
   const startListening = useCallback(
     (initialPrefix?: string) => {
@@ -219,6 +314,21 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
       noSpeechCountRef.current = 0;
       quickEndStreakRef.current = 0;
       clearTimers();
+
+      // Prefer native Android SpeechRecognizer bridge inside the TV Box APK
+      if (hasNativeVoiceBridge()) {
+        const ok = startNativeVoice('tr-TR');
+        if (ok) {
+          nativeListeningRef.current = true;
+          isListeningRef.current = true;
+          setIsListening(true);
+          setMicStatus('Kumanda mikrofonu dinliyor... Komutunuzu söyleyin.');
+          if (!showWindow) {
+            onNotify?.('Kumanda mikrofonu dinliyor...');
+          }
+          return;
+        }
+      }
 
     const win = window as unknown as {
       SpeechRecognition?: SpeechRecognitionCtor;
@@ -540,7 +650,7 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
           <div className="flex min-w-0 items-center gap-3">
             <div
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl transition-colors ${
-                isListening ? 'bg-[#e62117] text-white' : 'bg-[#0a84ff] text-white'
+                isListening ? 'bg-[#16a34a] text-white' : 'bg-[#0a84ff] text-white'
               }`}
             >
               <Mic className="h-5 w-5" />

@@ -13,8 +13,8 @@ const MIC_KEY_NAMES = new Set([
   'MediaRecord',
 ]);
 
-// Android TV / Smart TV remote hardware keyCodes for Voice / Search / Assistant
-const MIC_KEY_CODES = new Set([84, 219, 231, 113, 115]);
+// Android TV / Smart TV remote hardware keyCodes for Voice / Search / Assistant / Record
+const MIC_KEY_CODES = new Set([84, 113, 115, 130, 132, 134, 219, 231]);
 
 export function isRemoteMicrophoneEvent(e: KeyboardEvent, isTyping: boolean): boolean {
   if (MIC_KEY_NAMES.has(e.key) || MIC_KEY_CODES.has(e.keyCode)) {

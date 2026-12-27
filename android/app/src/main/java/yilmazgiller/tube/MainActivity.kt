@@ -7,9 +7,14 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -33,27 +38,63 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
 
     private var webView: WebView? = null
     private var pendingPermissionRequest: PermissionRequest? = null
+    private var pendingNativeVoiceLang: String? = null
+    private var pendingRemoteVoiceTrigger = false
+    private var pageReady = false
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isNativeListening = false
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: FrameLayout? = null
 
     private val requestMicPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val pending = pendingPermissionRequest
+            val pendingWeb = pendingPermissionRequest
             pendingPermissionRequest = null
-            if (pending != null) {
+            if (pendingWeb != null) {
                 if (granted) {
-                    pending.grant(pending.resources)
+                    pendingWeb.grant(pendingWeb.resources)
                 } else {
-                    pending.deny()
+                    pendingWeb.deny()
+                }
+            }
+
+            val pendingLang = pendingNativeVoiceLang
+            pendingNativeVoiceLang = null
+            if (pendingLang != null) {
+                if (granted) {
+                    startNativeSpeechInternal(pendingLang)
+                } else {
+                    emitNativeVoiceError(
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                        "Mikrofon izni verilmedi. TV Box uygulama ayarlarından mikrofon iznini açın."
+                    )
                 }
             }
         }
+
+    private val remoteMicKeyCodes = setOf(
+        KeyEvent.KEYCODE_SEARCH,
+        KeyEvent.KEYCODE_ASSIST,
+        KeyEvent.KEYCODE_VOICE_ASSIST,
+        KeyEvent.KEYCODE_MEDIA_RECORD,
+        KeyEvent.KEYCODE_F2,
+        KeyEvent.KEYCODE_F4
+    )
+
+    private val voiceIntentActions = setOf(
+        Intent.ACTION_SEARCH,
+        Intent.ACTION_VOICE_COMMAND,
+        Intent.ACTION_ASSIST,
+        "android.speech.action.WEB_SEARCH"
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +102,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
+
+        if (intent?.action in voiceIntentActions) {
+            pendingRemoteVoiceTrigger = true
+        }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -83,12 +128,284 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             YilmazTubeScreen(
-                onWebViewReady = { view -> webView = view },
+                onWebViewReady = { view ->
+                    webView = view
+                    view.addJavascriptInterface(NativeVoiceBridge(), "YilmazNativeVoice")
+                    view.requestFocus()
+                },
+                onPageReady = {
+                    pageReady = true
+                    if (pendingRemoteVoiceTrigger) {
+                        pendingRemoteVoiceTrigger = false
+                        triggerRemoteVoiceInApp()
+                    }
+                },
                 onAttachContainer = { container -> fullscreenContainer = container },
                 onShowCustomView = ::showCustomFullscreenView,
                 onHideCustomView = ::hideCustomFullscreenView,
                 onPermissionRequest = ::handleWebPermissionRequest
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action in voiceIntentActions) {
+            if (pageReady) {
+                triggerRemoteVoiceInApp()
+            } else {
+                pendingRemoteVoiceTrigger = true
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode in remoteMicKeyCodes) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                triggerRemoteVoiceInApp()
+            }
+            // Consume both DOWN and UP so the TV Box never forwards the mic button to Google Search
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun triggerRemoteVoiceInApp() {
+        runOnUiThread {
+            val view = webView ?: return@runOnUiThread
+            view.evaluateJavascript(
+                "window.__yilmazTriggerRemoteVoice && window.__yilmazTriggerRemoteVoice();",
+                null
+            )
+        }
+    }
+
+    private fun isTrustedLocalOrigin(): Boolean {
+        val url = webView?.url ?: return false
+        return url.startsWith("https://appassets.androidplatform.net")
+    }
+
+    private fun emitNativeVoiceEvent(payload: JSONObject) {
+        val safeJson = payload.toString()
+        runOnUiThread {
+            val view = webView ?: return@runOnUiThread
+            view.evaluateJavascript(
+                "window.__yilmazNativeVoiceEvent && window.__yilmazNativeVoiceEvent($safeJson);",
+                null
+            )
+        }
+    }
+
+    private fun emitNativeVoiceState(state: String) {
+        emitNativeVoiceEvent(
+            JSONObject()
+                .put("type", "state")
+                .put("state", state)
+        )
+    }
+
+    private fun emitNativeVoiceError(code: Int, message: String) {
+        isNativeListening = false
+        emitNativeVoiceState("idle")
+        emitNativeVoiceEvent(
+            JSONObject()
+                .put("type", "error")
+                .put("code", code)
+                .put("message", message)
+        )
+    }
+
+    private fun startNativeSpeech(langTag: String) {
+        runOnUiThread {
+            if (!isTrustedLocalOrigin()) return@runOnUiThread
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pendingNativeVoiceLang = langTag
+                requestMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+                return@runOnUiThread
+            }
+            startNativeSpeechInternal(langTag)
+        }
+    }
+
+    private fun startNativeSpeechInternal(langTag: String) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            emitNativeVoiceError(
+                SpeechRecognizer.ERROR_CLIENT,
+                "Bu TV Box cihazında ses tanıma servisi bulunamadı. Komutunuzu yazarak gönderebilirsiniz."
+            )
+            return
+        }
+
+        destroySpeechRecognizer()
+
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
+        if (recognizer == null) {
+            emitNativeVoiceError(
+                SpeechRecognizer.ERROR_CLIENT,
+                "Mikrofon servisi başlatılamadı."
+            )
+            return
+        }
+
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isNativeListening = true
+                emitNativeVoiceState("listening")
+            }
+
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+
+            override fun onEndOfSpeech() {
+                isNativeListening = false
+            }
+
+            override fun onError(error: Int) {
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        "Ses algılanamadı. Kumanda mikrofon tuşuna basıp tekrar konuşun."
+                    SpeechRecognizer.ERROR_AUDIO ->
+                        "Kumanda mikrofonundan ses alınamadı. Mikrofon bağlantısını kontrol edin."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "Mikrofon izni verilmedi. TV Box uygulama ayarlarından mikrofon iznini açın."
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "İnternet bağlantısı gerekiyor."
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                        "Ses tanıma servisi meşgul. Bir saniye sonra tekrar deneyin."
+                    else ->
+                        "Ses tanıma tamamlanamadı. Tekrar deneyin."
+                }
+                destroySpeechRecognizer()
+                emitNativeVoiceError(error, msg)
+            }
+
+            override fun onResults(results: Bundle?) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val primary = matches?.firstOrNull()?.trim().orEmpty()
+                destroySpeechRecognizer()
+                isNativeListening = false
+                emitNativeVoiceState("idle")
+
+                if (primary.isNotEmpty()) {
+                    val altArr = JSONArray()
+                    matches?.forEach { m ->
+                        val trimmed = m.trim()
+                        if (trimmed.isNotEmpty()) altArr.put(trimmed)
+                    }
+                    emitNativeVoiceEvent(
+                        JSONObject()
+                            .put("type", "result")
+                            .put("text", primary)
+                            .put("alternatives", altArr)
+                    )
+                } else {
+                    emitNativeVoiceEvent(
+                        JSONObject()
+                            .put("type", "error")
+                            .put("code", SpeechRecognizer.ERROR_NO_MATCH)
+                            .put("message", "Ses algılanamadı. Tekrar deneyin.")
+                    )
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (partial.isNotEmpty()) {
+                    emitNativeVoiceEvent(
+                        JSONObject()
+                            .put("type", "partial")
+                            .put("text", partial)
+                    )
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        val cleanLang = langTag.trim().ifEmpty { "tr-TR" }
+        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, cleanLang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, cleanLang)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        }
+
+        val started = runCatching {
+            recognizer.startListening(speechIntent)
+            isNativeListening = true
+            emitNativeVoiceState("listening")
+        }.isSuccess
+
+        if (!started) {
+            destroySpeechRecognizer()
+            emitNativeVoiceError(
+                SpeechRecognizer.ERROR_CLIENT,
+                "Ses tanıma başlatılamadı."
+            )
+        }
+    }
+
+    private fun stopNativeSpeech() {
+        runOnUiThread {
+            if (isNativeListening) {
+                runCatching { speechRecognizer?.stopListening() }
+            }
+        }
+    }
+
+    private fun cancelNativeSpeech() {
+        runOnUiThread {
+            destroySpeechRecognizer()
+            if (isNativeListening) {
+                isNativeListening = false
+                emitNativeVoiceState("idle")
+            }
+        }
+    }
+
+    private fun destroySpeechRecognizer() {
+        val rec = speechRecognizer ?: return
+        speechRecognizer = null
+        runCatching { rec.cancel() }
+        runCatching { rec.destroy() }
+    }
+
+    inner class NativeVoiceBridge {
+        @JavascriptInterface
+        fun isAvailable(): Boolean {
+            return SpeechRecognizer.isRecognitionAvailable(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun startListening(langTag: String?) {
+            startNativeSpeech(langTag ?: "tr-TR")
+        }
+
+        @JavascriptInterface
+        fun stopListening() {
+            stopNativeSpeech()
+        }
+
+        @JavascriptInterface
+        fun cancelListening() {
+            cancelNativeSpeech()
         }
     }
 
@@ -155,11 +472,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        cancelNativeSpeech()
         webView?.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
+        cancelNativeSpeech()
         pendingPermissionRequest?.deny()
         pendingPermissionRequest = null
         webView?.destroy()
@@ -172,6 +491,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun YilmazTubeScreen(
     onWebViewReady: (WebView) -> Unit,
+    onPageReady: () -> Unit,
     onAttachContainer: (FrameLayout) -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onHideCustomView: () -> Unit,
@@ -247,6 +567,13 @@ private fun YilmazTubeScreen(
                         url: String
                     ): Boolean {
                         return handleExternalUri(Uri.parse(url))
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        super.onPageFinished(view, url)
+                        if (url?.startsWith("https://appassets.androidplatform.net") == true) {
+                            onPageReady()
+                        }
                     }
                 }
 
