@@ -45,6 +45,18 @@ export interface AgentContext {
   keepSessionOpen?: boolean;
   repoSearchCount?: number;
   repoChoices?: RepoResultChoice[];
+  searchChoices?: Array<{
+    index: number;
+    title: string;
+    channel?: string;
+    isTurkishDubbed?: boolean;
+    isSubtitled?: boolean;
+  }>;
+  pendingSelectedVideo?: {
+    title: string;
+    isTurkishDubbed?: boolean;
+    isSubtitled?: boolean;
+  } | null;
 }
 
 export function normalizeTr(text: string): string {
@@ -409,6 +421,17 @@ export function extractVoiceSearchProvider(rawText: string): {
     return {
       cleanedQuery: stripped,
       providerFilter: 'youtube',
+    };
+  }
+
+  const repoRe =
+    /(?:^|\s)(?:repolarda|repolar\s+i[çc]inde|repoda|repo\s+i[çc]inde|eklenen\s+repolarda|repolardan)(?=$|\s|[,.!?])/gi;
+  if (repoRe.test(text)) {
+    repoRe.lastIndex = 0;
+    const stripped = text.replace(repoRe, ' ').replace(/\s+/g, ' ').trim();
+    return {
+      cleanedQuery: stripped,
+      providerFilter: 'non_youtube',
     };
   }
 
@@ -1693,6 +1716,177 @@ function handlePendingFollowUp(
       };
     }
 
+    case 'choose_search_result': {
+      const choices = ctx.searchChoices || [];
+      if (choices.length === 0) {
+        return null;
+      }
+      // Let explicit new searches, navigation, or settings commands break out cleanly
+      if (
+        /\b(?:ara|bul|listele)\s*$/.test(norm) ||
+        /\b(ayar\w*|gecmis\w*|kitaplik\w*|sik kullanilan\w*|ana sayfa|dizi ve film|reklam\w*|sponsor\w*|muzik bolum|haber|spor|oyun|canli)\b/.test(
+          norm
+        )
+      ) {
+        return null;
+      }
+
+      // Check explicit ordinal ("ikinci video", "2", "ilkini", "sonuncuyu")
+      if (/\b(sonuncu|en son|son video)\b/.test(norm)) {
+        const last = choices[choices.length - 1];
+        return {
+          actionType: 'answer_only',
+          selectVideoIndex: last.index,
+          reply: `"${last.title}" seçildi. Türkçe dublaj mı, Türkçe altyazılı mı açılacak?`,
+          expectingFollowUp: true,
+          nextPendingIntent: 'choose_audio_variant',
+        };
+      }
+
+      const cleanedOrdinal = norm
+        .replace(/\b(video|videoyu|siradaki|siradakini|sonuc|sonucu|sec|ac|oynat|izle|olani|olan)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const idxOnlyRe =
+        /^(?:1|2|3|4|5|6|7|8|9|10|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|birinci|birinciyi|ikinci|ikinciyi|ucuncu|ucuncuyu|dorduncu|dorduncuyu|besinci|besinciyi|altinci|altinciyi|yedinci|yedinciyi|sekizinci|sekizinciyi|dokuzuncu|dokuzuncuyu|onuncu|onuncuyu|ilk|ilki|ilkini|en ustteki|en bastaki)$/;
+      if (idxOnlyRe.test(cleanedOrdinal || norm)) {
+        const idx = extractOrdinalIndex(cleanedOrdinal || norm);
+        if (idx !== null) {
+          const picked = choices.find((c) => c.index === idx);
+          if (picked) {
+            return {
+              actionType: 'answer_only',
+              selectVideoIndex: picked.index,
+              reply: `${picked.index}. video "${picked.title}" seçildi. Türkçe dublaj mı, Türkçe altyazılı mı açılacak?`,
+              expectingFollowUp: true,
+              nextPendingIntent: 'choose_audio_variant',
+            };
+          }
+          return {
+            actionType: 'answer_only',
+            reply: `Listede ${choices.length} video var. 1 ile ${choices.length} arasında bir sıra veya video adı söyleyebilirsiniz.`,
+            expectingFollowUp: true,
+            nextPendingIntent: 'choose_search_result',
+          };
+        }
+      }
+
+      // Match by spoken video title / partial title
+      const asVideoItems = choices.map((c) => ({
+        id: String(c.index),
+        title: c.title,
+        channel: c.channel || '',
+        thumbnail: '',
+        url: '',
+        source: 'youtube' as const,
+      }));
+      const matchedIdx = findMatchingVideoIndexInList(norm, asVideoItems);
+      if (matchedIdx !== null) {
+        const picked = choices[matchedIdx - 1];
+        if (picked) {
+          return {
+            actionType: 'answer_only',
+            selectVideoIndex: picked.index,
+            reply: `"${picked.title}" seçildi. Türkçe dublaj mı, Türkçe altyazılı mı açılacak?`,
+            expectingFollowUp: true,
+            nextPendingIntent: 'choose_audio_variant',
+          };
+        }
+      }
+
+      return {
+        actionType: 'answer_only',
+        reply: `Hangisi açılacak? "Birinci video", "ikinci video" gibi sıra numarasını veya videonun adını söyleyebilirsiniz.`,
+        expectingFollowUp: true,
+        nextPendingIntent: 'choose_search_result',
+      };
+    }
+
+    case 'choose_audio_variant': {
+      // Let explicit new searches, navigation, or settings commands break out cleanly
+      if (
+        /\b(?:ara|bul|listele)\s*$/.test(norm) ||
+        /\b(ayar\w*|gecmis\w*|kitaplik\w*|sik kullanilan\w*|ana sayfa|reklam\w*|sponsor\w*)\b/.test(norm)
+      ) {
+        return null;
+      }
+      const titleLabel = ctx.pendingSelectedVideo?.title
+        ? `"${ctx.pendingSelectedVideo.title}"`
+        : 'Seçilen video';
+
+      const wantsDub = /\b(dublaj\w*|turkce dublaj\w*|tr dublaj\w*|turkce ses\w*|seslendirme\w*)\b/.test(
+        norm
+      );
+      const wantsSub = /\b(altyazi\w*|turkce altyazi\w*|tr altyazi\w*|orijinal\w*|yabanci ses\w*|sub\w*)\b/.test(
+        norm
+      );
+      const wantsAny = /\b(fark etmez|oldugu gibi|direkt|hemen ac|hemen oynat|videoyu ac|ac|oynat|izle|baslat)\b/.test(
+        norm
+      );
+
+      if (wantsDub || wantsSub || wantsAny) {
+        const audioChoice: 'dub' | 'sub' | 'any' = wantsDub ? 'dub' : wantsSub ? 'sub' : 'any';
+        const modeLabel =
+          audioChoice === 'dub'
+            ? 'Türkçe dublaj'
+            : audioChoice === 'sub'
+              ? 'Türkçe altyazılı / orijinal ses'
+              : 'mevcut ses';
+        const immediateOpen = wantsAny && !wantsDub && !wantsSub;
+        return {
+          actionType: 'answer_only',
+          audioChoice,
+          confirmOpen: immediateOpen,
+          reply: immediateOpen
+            ? `${titleLabel} oynatıcıda açılıyor. Asistanı kapatmak için "tamam" diyebilirsiniz.`
+            : `${titleLabel} (${modeLabel}) olarak hazırlandı. Videoyu açmak için "videoyu aç", açıp asistanı kapatmak için "tamam" deyin.`,
+          expectingFollowUp: true,
+          nextPendingIntent: 'confirm_open_video',
+        };
+      }
+
+      return {
+        actionType: 'answer_only',
+        reply: `${titleLabel} Türkçe dublaj mı, Türkçe altyazılı mı açılacak?`,
+        expectingFollowUp: true,
+        nextPendingIntent: 'choose_audio_variant',
+      };
+    }
+
+    case 'confirm_open_video': {
+      // Allow changing audio choice before opening
+      const wantsDub = /\b(dublaj\w*|turkce dublaj\w*|tr dublaj\w*)\b/.test(norm);
+      const wantsSub = /\b(altyazi\w*|turkce altyazi\w*|orijinal\w*|yabanci ses\w*)\b/.test(norm);
+      if (wantsDub || wantsSub) {
+        const audioChoice: 'dub' | 'sub' = wantsDub ? 'dub' : 'sub';
+        const titleLabel = ctx.pendingSelectedVideo?.title
+          ? `"${ctx.pendingSelectedVideo.title}"`
+          : 'Seçilen video';
+        return {
+          actionType: 'answer_only',
+          audioChoice,
+          reply: `${titleLabel} ${audioChoice === 'dub' ? 'Türkçe dublaj' : 'Türkçe altyazılı / orijinal ses'} olarak güncellendi. Açıp kapatmak için "tamam" deyin.`,
+          expectingFollowUp: true,
+          nextPendingIntent: 'confirm_open_video',
+        };
+      }
+
+      if (/\b(videoyu ac|hemen ac|ac|oynat|baslat|izle|evet|olur|tabii)\b/.test(norm)) {
+        const titleLabel = ctx.pendingSelectedVideo?.title
+          ? `"${ctx.pendingSelectedVideo.title}"`
+          : 'Video';
+        return {
+          actionType: 'answer_only',
+          confirmOpen: true,
+          reply: `${titleLabel} oynatıcıda açıldı. Bitirmek için "tamam" deyin.`,
+          expectingFollowUp: true,
+          nextPendingIntent: 'conversation',
+        };
+      }
+
+      return null;
+    }
+
     case 'search_topic': {
       const { cleanedQuery, providerFilter } = extractVoiceSearchProvider(cleanedRaw);
       if (!cleanedQuery) {
@@ -2499,10 +2693,16 @@ function interpretNormalizedCommand(
   // resolve it BEFORE generic deterministic prompts so repo names or short answers work immediately!
   if (
     ctx.pendingIntent === 'clarify_intent' ||
-    ctx.pendingIntent === 'choose_repo_result_to_play'
+    ctx.pendingIntent === 'choose_repo_result_to_play' ||
+    ctx.pendingIntent === 'choose_search_result' ||
+    ctx.pendingIntent === 'choose_audio_variant' ||
+    ctx.pendingIntent === 'confirm_open_video'
   ) {
     if (
-      ctx.pendingIntent === 'choose_repo_result_to_play' &&
+      (ctx.pendingIntent === 'choose_repo_result_to_play' ||
+        ctx.pendingIntent === 'choose_search_result' ||
+        ctx.pendingIntent === 'choose_audio_variant' ||
+        ctx.pendingIntent === 'confirm_open_video') &&
       /\b(asistani kapat|hoscakal|gorusuruz|tesekkur|sag ol|tamamdir|vazgec|iptal|kapat)\b/.test(norm)
     ) {
       return {
@@ -2601,14 +2801,20 @@ function interpretNormalizedCommand(
     const query = fullIntent ? cleanMediaTitleQuery(rawQuery) : rawQuery;
     const onlyList = /\b(listele|goster)\b/.test(effectiveNorm);
     if (endsWithAra) {
-      const targetProvider: MediaProviderFilter = providerFilter ?? 'non_youtube';
+      const targetProvider: MediaProviderFilter = providerFilter ?? 'all';
       return {
         actionType: 'search',
         query,
-        preferFullLength: true,
+        preferFullLength: isFullLengthMediaQuery(normalizeTr(rawQuery)),
         providerFilter: targetProvider,
         askWhichToOpen: true,
-        reply: `"${query}" için ${targetProvider === 'youtube' ? "YouTube'da" : 'repolarda'} arama yapılıyor...`,
+        reply: `"${query}" için ${
+          targetProvider === 'youtube'
+            ? "YouTube'da"
+            : targetProvider === 'non_youtube'
+              ? 'repolarda'
+              : 'YouTube ve repolarda'
+        } arama yapılıyor...`,
       };
     }
     return {
@@ -2762,6 +2968,21 @@ export function runLocalVoiceAgent(rawUtterance: string, ctx: AgentContext): Age
   const { commandText, endedWithTamam } = extractTrailingTamam(withoutWake);
 
   if (endedWithTamam && !commandText) {
+    if (
+      ctx.pendingSelectedVideo &&
+      (ctx.pendingIntent === 'choose_audio_variant' || ctx.pendingIntent === 'confirm_open_video')
+    ) {
+      return {
+        actionType: 'answer_only',
+        confirmOpen: true,
+        openAndClose: true,
+        reply: `"${ctx.pendingSelectedVideo.title}" oynatıcıda açılıyor. İyi seyirler!`,
+        closeAssistant: true,
+        expectingFollowUp: false,
+        nextPendingIntent: null,
+        endedWithTamam: true,
+      };
+    }
     return {
       actionType: 'answer_only',
       reply: 'Tamam, iyi seyirler dilerim.',
@@ -2797,7 +3018,28 @@ export function runLocalVoiceAgent(rawUtterance: string, ctx: AgentContext): Age
   // User explicitly ended this command with "tamam" -> apply and close,
   // UNLESS the assistant needs to ask a clarifying question to finish the command.
   if (endedWithTamam) {
-    if (result.expectingFollowUp && result.nextPendingIntent) {
+    const hasStagedOpen =
+      Boolean(result.audioChoice || result.confirmOpen) ||
+      Boolean(
+        ctx.pendingSelectedVideo &&
+          (ctx.pendingIntent === 'choose_audio_variant' || ctx.pendingIntent === 'confirm_open_video')
+      );
+    if (hasStagedOpen && result.nextPendingIntent !== 'choose_search_result') {
+      return {
+        ...result,
+        confirmOpen: true,
+        openAndClose: true,
+        closeAssistant: true,
+        expectingFollowUp: false,
+        nextPendingIntent: null,
+        nextPendingClarifyText: null,
+        endedWithTamam: true,
+        reply: ctx.pendingSelectedVideo
+          ? `"${ctx.pendingSelectedVideo.title}" oynatıcıda açılıyor. İyi seyirler!`
+          : `${result.reply}`,
+      };
+    }
+    if (result.expectingFollowUp && result.nextPendingIntent && result.nextPendingIntent === 'clarify_intent') {
       return {
         ...result,
         closeAssistant: false,

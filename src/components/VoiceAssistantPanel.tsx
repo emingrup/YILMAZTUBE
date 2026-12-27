@@ -64,6 +64,7 @@ interface VoiceAssistantPanelProps {
   }) => void;
   onSelectRepoCandidate?: (index: number) => void;
   onListeningChange?: (listening: boolean) => void;
+  onLiveTranscriptChange?: (text: string) => void;
   onNotify?: (message: string) => void;
   onClose: () => void;
 }
@@ -95,6 +96,7 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
   onMusicAudioResult,
   onSelectRepoCandidate,
   onListeningChange,
+  onLiveTranscriptChange,
   onNotify,
   onClose,
 }) => {
@@ -112,10 +114,15 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
   }, [isListening, isMusicListening, onListeningChange]);
 
   useEffect(() => {
+    onLiveTranscriptChange?.(liveTranscript);
+  }, [liveTranscript, onLiveTranscriptChange]);
+
+  useEffect(() => {
     return () => {
       onListeningChange?.(false);
+      onLiveTranscriptChange?.('');
     };
-  }, [onListeningChange]);
+  }, [onListeningChange, onLiveTranscriptChange]);
 
   const musicAbortRef = useRef<AbortController | null>(null);
   const musicCancelledRef = useRef(false);
@@ -237,15 +244,19 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
           silenceTimerRef.current = null;
         }
         const completion = detectVoiceProviderCompletion(combined);
-        if (completion !== null) {
-          const delayMs =
-            completion === 'tamam' ? 200 : completion === 'non_youtube' ? 350 : 900;
-          silenceTimerRef.current = window.setTimeout(() => {
-            if (latestTranscriptRef.current.trim()) {
-              submitCapturedTranscript(latestTranscriptRef.current, latestAlternativesRef.current);
-            }
-          }, delayMs);
-        }
+        const delayMs =
+          completion === 'tamam'
+            ? 200
+            : completion === 'non_youtube'
+              ? 400
+              : completion === 'youtube'
+                ? 950
+                : 1250;
+        silenceTimerRef.current = window.setTimeout(() => {
+          if (latestTranscriptRef.current.trim()) {
+            submitCapturedTranscript(latestTranscriptRef.current, latestAlternativesRef.current);
+          }
+        }, delayMs);
         return;
       }
 
@@ -282,11 +293,10 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
           inputRef.current?.focus();
         } else {
           onNotify?.(ev.message);
-          onClose();
         }
       }
     });
-  }, [clearTimers, submitCapturedTranscript, showWindow, onNotify, onClose]);
+  }, [clearTimers, submitCapturedTranscript, showWindow, onNotify]);
 
   const startListening = useCallback(
     (initialPrefix?: string) => {
@@ -395,21 +405,25 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
           latestAlternativesRef.current = allAlts;
           setLiveTranscript(combined);
 
-          // Wait until user finishes with "tamam", "YouTube", or "YouTube dışı"
+          // Interactive pause-to-execute: submit automatically after a brief pause (no "tamam" required per step!)
           if (silenceTimerRef.current !== null) {
             window.clearTimeout(silenceTimerRef.current);
             silenceTimerRef.current = null;
           }
           const completion = detectVoiceProviderCompletion(combined);
-          if (completion !== null) {
-            const delayMs =
-              completion === 'tamam' ? 180 : completion === 'non_youtube' ? 320 : 900;
-            silenceTimerRef.current = window.setTimeout(() => {
-              if (latestTranscriptRef.current.trim()) {
-                submitCapturedTranscript(latestTranscriptRef.current, latestAlternativesRef.current);
-              }
-            }, delayMs);
-          }
+          const delayMs =
+            completion === 'tamam'
+              ? 180
+              : completion === 'non_youtube'
+                ? 360
+                : completion === 'youtube'
+                  ? 900
+                  : 1150;
+          silenceTimerRef.current = window.setTimeout(() => {
+            if (latestTranscriptRef.current.trim()) {
+              submitCapturedTranscript(latestTranscriptRef.current, latestAlternativesRef.current);
+            }
+          }, delayMs);
         };
 
         rec.onerror = (ev) => {
@@ -464,25 +478,15 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
           }
 
           const accumulated = latestTranscriptRef.current.trim();
-          if (accumulated && detectVoiceProviderCompletion(accumulated) !== null) {
+          if (accumulated) {
             submitCapturedTranscript(accumulated, latestAlternativesRef.current);
             return;
-          }
-
-          // Preserve spoken text so far across browser engine pauses while still waiting for "tamam"
-          if (accumulated) {
-            committedPrefixRef.current = accumulated;
           }
 
           if (noSpeechCountRef.current >= 2 || isChimeProneDevice()) {
             isListeningRef.current = false;
             setIsListening(false);
-            if (accumulated) {
-              setMicStatus('Dinleme durdu. Devam etmek için Konuş veya Uygula düğmesine basın.');
-            } else {
-              setMicStatus('Ses algılanamadı. Konuş tuşuna basıp tekrar deneyin.');
-              if (!showWindow) onClose();
-            }
+            setMicStatus('Ses algılanamadı. Devam etmek için mikrofona basın.');
             return;
           }
 
@@ -530,7 +534,7 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
       startRecognitionInstance();
       isListeningRef.current = true;
       setIsListening(true);
-      setMicStatus('Sizi dinliyorum... Komutunuzun sonunda "tamam" dediğinizde uygulanacak.');
+      setMicStatus('Dinliyorum... Durakladığınızda uygulanacak, bitirmek için "tamam" deyin.');
       if (!showWindow) {
         onNotify?.('Dinleniyor... Bitirmek için "tamam" deyin.');
       }

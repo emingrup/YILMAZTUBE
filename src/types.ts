@@ -85,6 +85,9 @@ export type PendingAgentIntent =
   | 'listen_music_audio'
   | 'choose_repo_to_add'
   | 'choose_repo_result_to_play'
+  | 'choose_search_result'
+  | 'choose_audio_variant'
+  | 'confirm_open_video'
   | 'conversation';
 
 export type FolderColor = 'blue' | 'green' | 'amber' | 'rose' | 'violet';
@@ -108,6 +111,7 @@ export interface VideoItem {
   provider?: string;
   isFullLength?: boolean;
   isTurkishDubbed?: boolean;
+  isSubtitled?: boolean;
   streamReferer?: string;
   streamType?: 'hls' | 'mp4';
   folderId?: string;
@@ -258,6 +262,10 @@ export interface AssistantCommandResponse {
   newFolderName?: string;
   folderColor?: FolderColor;
   videoIndex?: number;
+  selectVideoIndex?: number;
+  audioChoice?: 'dub' | 'sub' | 'any';
+  confirmOpen?: boolean;
+  openAndClose?: boolean;
 }
 
 export interface AssistantMessage {

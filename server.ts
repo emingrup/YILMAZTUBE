@@ -16,6 +16,13 @@ import {
   stripAdsDeep,
   extractYouTubeVideoId,
 } from './src/lib/tvEngine.ts';
+import {
+  SAFE_SEARCH_BLOCK_MESSAGE,
+  filterSafeItems,
+  isAdultContent,
+  isAdultQuery,
+  isAdultUrl,
+} from './src/lib/safeSearch.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -38,6 +45,7 @@ interface SearchVideo {
   provider: string;
   isFullLength?: boolean;
   isTurkishDubbed?: boolean;
+  isSubtitled?: boolean;
   streamReferer?: string;
   streamType?: 'hls' | 'mp4';
   isExternalSite?: boolean;
@@ -538,10 +546,14 @@ function enrichVideoFlags(item: SearchVideo): SearchVideo {
   const isTurkishDubbed =
     /\b(turkce dublaj\w*|tr dublaj\w*|dublajli|turkce seslendirme|turkce konusma)\b/.test(norm) ||
     (/\bturkce\b/.test(norm) && /\bdublaj\b/.test(norm));
+  const isSubtitled =
+    !isTurkishDubbed &&
+    (SUBTITLE_ONLY_RE.test(norm) || /\b(orijinal\s*ses|original\s*audio|sub|subs)\b/.test(norm));
   return {
     ...item,
     isFullLength,
     isTurkishDubbed,
+    isSubtitled,
   };
 }
 
@@ -874,12 +886,13 @@ async function fetchYouTubeSearchItems(
   longOnly = false
 ): Promise<SearchVideo[]> {
   const spParam = longOnly ? '&sp=EgIYAg%253D%253D' : '';
-  const targetUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}${spParam}&hl=tr&gl=TR`;
+  const targetUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}${spParam}&hl=tr&gl=TR&safe=active`;
   const response = await fetch(targetUrl, {
     signal,
     headers: {
       'User-Agent': BROWSER_UA,
       'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+      Cookie: 'PREF=f2=8000000',
     },
   });
 
@@ -1041,7 +1054,8 @@ async function fetchExternalSitesSearchItems(
   query: string,
   mode: SearchMode,
   externalSites: ExternalSiteInput[],
-  parentSignal: AbortSignal
+  parentSignal: AbortSignal,
+  preferTurkishDub = false
 ): Promise<SearchVideo[]> {
   if (externalSites.length === 0) return [];
 
@@ -1051,8 +1065,14 @@ async function fetchExternalSitesSearchItems(
     normQuery.includes('dublaj') || normQuery.includes('turkce')
       ? query
       : `${query} türkçe dublaj`;
+  const subAwareQuery =
+    normQuery.includes('altyazi')
+      ? query
+      : `${query} altyazılı`;
 
-  const encQ = encodeURIComponent(dubAwareQuery);
+  const encQ = encodeURIComponent(preferTurkishDub ? dubAwareQuery : query);
+  const encDubQ = encodeURIComponent(dubAwareQuery);
+  const encSubQ = encodeURIComponent(subAwareQuery);
   const encCleanQ = encodeURIComponent(query);
   const cappedSites = externalSites.slice(0, 48);
   const now = Date.now();
@@ -1060,7 +1080,7 @@ async function fetchExternalSitesSearchItems(
   const perSiteResults = await Promise.allSettled(
     cappedSites.map(async (site): Promise<SearchVideo[]> => {
       const isRepo = Boolean(site.isRepo);
-      const siteCacheKey = `${isRepo ? 'R' : 'S'}|${site.url}|${site.repoName || ''}|${normQuery}|${mode}`;
+      const siteCacheKey = `${isRepo ? 'R' : 'S'}|${site.url}|${site.repoName || ''}|${normQuery}|${mode}|${preferTurkishDub ? 1 : 0}`;
       const cached = externalSiteSearchCache.get(siteCacheKey);
       if (cached && cached.expiresAt > now) {
         return cached.items;
@@ -1070,7 +1090,7 @@ async function fetchExternalSitesSearchItems(
       const onParentAbort = () => siteController.abort();
       if (parentSignal.aborted) return [];
       parentSignal.addEventListener('abort', onParentAbort, { once: true });
-      const timer = setTimeout(() => siteController.abort(), 3400);
+      const timer = setTimeout(() => siteController.abort(), 5500);
 
       try {
         const rawUrl = site.url.trim();
@@ -1084,8 +1104,8 @@ async function fetchExternalSitesSearchItems(
 
         const probeUrls: string[] = [];
         if (hasTemplate) {
-          probeUrls.push(rawUrl.replace(/\{query\}|%s/gi, encCleanQ));
-        } else if (/\.(m3u8?|txt)(\?|$)/i.test(baseParsed.pathname)) {
+          probeUrls.push(rawUrl.replace(/\{query\}|%s/gi, preferTurkishDub ? encDubQ : encCleanQ));
+        } else if (/\.(m3u8?|txt|json)(\?|$)/i.test(baseParsed.pathname)) {
           probeUrls.push(baseParsed.toString());
         } else if (baseParsed.search && baseParsed.search.length > 1) {
           probeUrls.push(baseParsed.toString());
@@ -1093,13 +1113,19 @@ async function fetchExternalSitesSearchItems(
           const origin = baseParsed.origin;
           if (baseParsed.pathname === '/' || baseParsed.pathname === '') {
             probeUrls.push(`${origin}/?s=${encCleanQ}`);
-            if (encQ !== encCleanQ) probeUrls.push(`${origin}/?s=${encQ}`);
             probeUrls.push(`${origin}/search?q=${encCleanQ}`);
             probeUrls.push(`${origin}/ara?q=${encCleanQ}`);
+            if (preferTurkishDub && encDubQ !== encCleanQ) {
+              probeUrls.push(`${origin}/?s=${encDubQ}`);
+            } else if (!preferTurkishDub && encSubQ !== encCleanQ) {
+              probeUrls.push(`${origin}/?s=${encSubQ}`);
+            }
           } else {
             probeUrls.push(baseParsed.toString());
             probeUrls.push(`${origin}/?s=${encCleanQ}`);
-            if (encQ !== encCleanQ) probeUrls.push(`${origin}/?s=${encQ}`);
+            if (preferTurkishDub && encDubQ !== encCleanQ) {
+              probeUrls.push(`${origin}/?s=${encDubQ}`);
+            }
           }
         }
 
@@ -1188,6 +1214,7 @@ async function fetchExternalSitesSearchItems(
             let itemGroup = siteLabel;
             let itemLogo = '/icon.png';
             const m3uScored: Array<{ item: SearchVideo; sc: number }> = [];
+            const m3uFallback: SearchVideo[] = [];
             for (const rawLine of lines) {
               const line = rawLine.trim();
               if (!line) continue;
@@ -1210,26 +1237,27 @@ async function fetchExternalSitesSearchItems(
                 let sc = meaningfulTokens.length === 0 ? 5 : 0;
                 for (const tok of meaningfulTokens) {
                   if (normHay.includes(tok)) sc += 20;
+                  else if (tok.length >= 4 && normHay.includes(tok.slice(0, tok.length - 1))) sc += 10;
                 }
+                const builtItem: SearchVideo = {
+                  id: streamAbs,
+                  title,
+                  channel: itemGroup,
+                  thumbnail: itemLogo,
+                  url: streamAbs,
+                  source: 'direct',
+                  provider: providerTag,
+                  isFullLength: true,
+                  isExternalSite: true,
+                  isRepo,
+                  repoName: resolvedRepoName,
+                  streamType: /\.m3u8(\?|$)/i.test(streamAbs) ? 'hls' : 'mp4',
+                  streamReferer: finalParsed.origin,
+                };
                 if (sc > 0) {
-                  m3uScored.push({
-                    sc,
-                    item: {
-                      id: streamAbs,
-                      title,
-                      channel: itemGroup,
-                      thumbnail: itemLogo,
-                      url: streamAbs,
-                      source: 'direct',
-                      provider: providerTag,
-                      isFullLength: true,
-                      isExternalSite: true,
-                      isRepo,
-                      repoName: resolvedRepoName,
-                      streamType: /\.m3u8(\?|$)/i.test(streamAbs) ? 'hls' : 'mp4',
-                      streamReferer: finalParsed.origin,
-                    },
-                  });
+                  m3uScored.push({ sc, item: builtItem });
+                } else if (m3uFallback.length < 8) {
+                  m3uFallback.push(builtItem);
                 }
               } catch {
                 // Ignore malformed playlist line
@@ -1240,8 +1268,93 @@ async function fetchExternalSitesSearchItems(
               }
             }
             m3uScored.sort((a, b) => b.sc - a.sc);
-            directStreamResults.push(...m3uScored.slice(0, 5).map((x) => x.item));
+            directStreamResults.push(
+              ...(m3uScored.length > 0
+                ? m3uScored.slice(0, 10).map((x) => x.item)
+                : meaningfulTokens.length === 0
+                  ? m3uFallback
+                  : [])
+            );
             continue;
+          }
+
+          // Generic JSON catalog / repo manifest handling
+          const trimmedBody = bodyText.trim();
+          if (
+            ctype.includes('json') ||
+            /\.json(\?|$)/i.test(finalParsed.pathname) ||
+            trimmedBody.startsWith('{') ||
+            trimmedBody.startsWith('[')
+          ) {
+            try {
+              const parsedJson = JSON.parse(trimmedBody) as unknown;
+              const arr: unknown[] = Array.isArray(parsedJson)
+                ? parsedJson
+                : parsedJson && typeof parsedJson === 'object'
+                  ? (
+                      ((parsedJson as Record<string, unknown>).results as unknown[]) ||
+                      ((parsedJson as Record<string, unknown>).items as unknown[]) ||
+                      ((parsedJson as Record<string, unknown>).data as unknown[]) ||
+                      ((parsedJson as Record<string, unknown>).streams as unknown[]) ||
+                      ((parsedJson as Record<string, unknown>).plugins as unknown[]) ||
+                      []
+                    )
+                  : [];
+              if (Array.isArray(arr) && arr.length > 0) {
+                for (const rawEntry of arr.slice(0, 80)) {
+                  if (!rawEntry || typeof rawEntry !== 'object') continue;
+                  const entry = rawEntry as Record<string, unknown>;
+                  const entryTitle = String(
+                    entry.title || entry.name || entry.label || entry.internalName || ''
+                  ).trim();
+                  const entryUrl = String(
+                    entry.url || entry.link || entry.streamUrl || entry.file || entry.href || ''
+                  ).trim();
+                  if (!entryTitle || !entryUrl || !isSafeHttpUrl(entryUrl)) continue;
+                  const normEntry = normalizeTrServer(`${entryTitle} ${String(entry.description || '')}`);
+                  const matches =
+                    meaningfulTokens.length === 0 ||
+                    meaningfulTokens.some(
+                      (tok) =>
+                        normEntry.includes(tok) ||
+                        (tok.length >= 4 && normEntry.includes(tok.slice(0, tok.length - 1)))
+                    );
+                  if (!matches) continue;
+                  const thumbRaw = String(entry.thumbnail || entry.poster || entry.image || entry.iconUrl || '').trim();
+                  const thumb = thumbRaw && isSafeHttpUrl(thumbRaw) ? thumbRaw : '/icon.png';
+                  const isDirect = /\.(m3u8|mp4|webm)(\?|$)/i.test(entryUrl);
+                  if (isDirect) {
+                    directStreamResults.push({
+                      id: entryUrl,
+                      title: entryTitle,
+                      channel: siteLabel,
+                      thumbnail: thumb,
+                      url: entryUrl,
+                      source: 'direct',
+                      provider: providerTag,
+                      isFullLength: true,
+                      isExternalSite: true,
+                      isRepo,
+                      repoName: resolvedRepoName,
+                      streamType: /\.m3u8(\?|$)/i.test(entryUrl) ? 'hls' : 'mp4',
+                      streamReferer: finalParsed.origin,
+                    });
+                  } else {
+                    matchedAnchors.set(entryUrl, {
+                      url: entryUrl,
+                      title: entryTitle,
+                      thumbnail: thumb,
+                      score: 85,
+                    });
+                  }
+                }
+                if (directStreamResults.length > 0 || matchedAnchors.size > 0) {
+                  continue;
+                }
+              }
+            } catch {
+              // Not valid JSON; continue to RSS/HTML parsing
+            }
           }
 
           // RSS / Atom feed fallback if returned directly
@@ -1371,7 +1484,8 @@ async function fetchExternalSitesSearchItems(
             const normCombined = `${normTitle} ${normSlug}`;
 
             if (SUMMARY_NOISE_RE.test(normTitle)) continue;
-            if (SUBTITLE_ONLY_RE.test(normCombined) && !/\bdublaj\b/.test(normCombined)) continue;
+            // Only skip subtitle-only links when the user explicitly asked for Turkish dubbing
+            if (preferTurkishDub && SUBTITLE_ONLY_RE.test(normCombined) && !/\bdublaj\b/.test(normCombined)) continue;
 
             let sc = 0;
             if (meaningfulTokens.length > 0) {
@@ -1379,6 +1493,7 @@ async function fetchExternalSitesSearchItems(
               for (const tok of meaningfulTokens) {
                 if (normTitle.includes(tok)) hits += 2;
                 else if (normSlug.includes(tok)) hits += 1.2;
+                else if (tok.length >= 4 && normCombined.includes(tok.slice(0, tok.length - 1))) hits += 0.8;
               }
               if (hits === 0) continue;
               sc += Math.round(hits * 25);
@@ -1391,6 +1506,8 @@ async function fetchExternalSitesSearchItems(
 
             if (/\b(turkce\s*dublaj|tr\s*dublaj|dublaj\w*)\b/i.test(normCombined)) {
               sc += 85;
+            } else if (!preferTurkishDub && SUBTITLE_ONLY_RE.test(normCombined)) {
+              sc += 75;
             }
             if (/\b(izle|bolum|film|dizi|watch|video|episode|part)\b/i.test(normCombined)) {
               sc += 18;
@@ -1541,7 +1658,7 @@ async function fetchExternalSitesSearchItems(
 
         const topPages = Array.from(matchedAnchors.values())
           .sort((a, b) => b.score - a.score)
-          .slice(0, 3);
+          .slice(0, 6);
 
         const resolvedPages = await Promise.allSettled(
           topPages.map((p) =>
@@ -1560,7 +1677,7 @@ async function fetchExternalSitesSearchItems(
         for (const r of resolvedPages) {
           if (r.status === 'fulfilled') out.push(r.value);
         }
-        const finalOut = out.slice(0, 6);
+        const finalOut = out.slice(0, 12);
         setBoundedCache(
           externalSiteSearchCache,
           siteCacheKey,
@@ -1658,9 +1775,27 @@ async function fetchExternalSitesSearchItems(
       externalSites,
     } = params;
 
-    // Enforce Turkish dubbing across ALL searches & repos per core policy
-    const preferTurkishDub = true;
+    // Block all +18 / adult queries globally
+    if (isAdultQuery(query)) {
+      return {
+        status: 200,
+        payload: {
+          query,
+          resolvedQuery: query,
+          mode,
+          provider: providerFilter,
+          results: [],
+          error: SAFE_SEARCH_BLOCK_MESSAGE,
+        },
+      };
+    }
+
     const rawNorm = normalizeTrServer(query);
+    // Only restrict to Turkish dub when the user explicitly writes/says "türkçe dublaj" (or "tr dublaj") at the end
+    const explicitTurkishDub =
+      /\b(?:turkce\s+dublaj|tr\s+dublaj)\s*$/.test(rawNorm) ||
+      Boolean(params.preferTurkishDub && /\bdublaj\b/.test(rawNorm));
+    const preferTurkishDub = explicitTurkishDub;
     const isClipOrSnippetQuery = CLIP_SNIPPET_RE.test(rawNorm);
     const strippedCore = stripClipAndNoiseModifiers(query);
     const effectiveCoreQuery = strippedCore.length >= 2 ? strippedCore : query;
@@ -1674,32 +1809,40 @@ async function fetchExternalSitesSearchItems(
       /\b(bolum|bolumu|sezon|dizi|film|tek parca)\b/.test(normCore);
 
     const sitesKey = externalSites.map((s) => `${s.isRepo ? 'R' : 'S'}:${s.url}`).sort().join('|');
-    const cacheKey = `${normCore}|${rawNorm}|${mode}|${providerFilter}|${applyAdblock ? 1 : 0}|${sitesKey}`;
+    const cacheKey = `${normCore}|${rawNorm}|${preferTurkishDub ? 1 : 0}|${mode}|${providerFilter}|${applyAdblock ? 1 : 0}|${sitesKey}`;
     const cached = searchResponseCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return { status: 200, payload: cached.payload };
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7500);
+    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const skipDubExpansion =
-        /\b(dublaj\w*|muzik|sarki|akustik|konser|haber\w*|canli)\b/.test(normCore);
+      const skipExtraExpansion =
+        /\b(dublaj\w*|altyazi\w*|muzik|sarki|akustik|konser|haber\w*|canli)\b/.test(normCore);
+
+      const dubQueryVariant = explicitTurkishDub
+        ? effectiveCoreQuery
+        : `${effectiveCoreQuery} türkçe dublaj`.trim();
+      const subQueryVariant =
+        !explicitTurkishDub && !skipExtraExpansion
+          ? `${effectiveCoreQuery} türkçe altyazılı`.trim()
+          : '';
 
       const suffixForMode =
         mode === 'series'
-          ? !skipDubExpansion
+          ? explicitTurkishDub
             ? 'tam bölüm türkçe dublaj'
             : 'tam bölüm'
           : mode === 'movies'
-            ? !skipDubExpansion
+            ? explicitTurkishDub
               ? 'full film türkçe dublaj tek parça'
-              : 'full film tek parça'
+              : 'full film'
             : isClipOrSnippetQuery
-              ? 'tam bölüm full türkçe dublaj'
-              : !skipDubExpansion
-                ? 'türkçe dublaj'
-                : '';
+              ? explicitTurkishDub
+                ? 'tam bölüm full türkçe dublaj'
+                : 'tam bölüm full'
+              : '';
 
       const expandedQuery = suffixForMode ? `${effectiveCoreQuery} ${suffixForMode}`.trim() : effectiveCoreQuery;
       const isYouTubeOnly = providerFilter === 'youtube' || providerFilter === 'puhutv';
@@ -1711,7 +1854,7 @@ async function fetchExternalSitesSearchItems(
       // PHASE 1: Search YouTube FIRST (unless explicitly filtered to non-YouTube Repos & Sites)
       if (!isReposOnly) {
         const ytController = new AbortController();
-        const ytTimeout = setTimeout(() => ytController.abort(), 3800);
+        const ytTimeout = setTimeout(() => ytController.abort(), 5500);
         const onMainAbort = () => ytController.abort();
         controller.signal.addEventListener('abort', onMainAbort, { once: true });
 
@@ -1719,19 +1862,31 @@ async function fetchExternalSitesSearchItems(
           const ytTasks: Array<Promise<SearchVideo[]>> = [];
           if (providerFilter === 'puhutv') {
             ytTasks.push(fetchYouTubeSearchItems(`puhutv ${effectiveCoreQuery} tam bölüm`, applyAdblock, ytController.signal, true));
-            ytTasks.push(fetchYouTubeSearchItems(`puhutv ${expandedQuery}`, applyAdblock, ytController.signal));
-          } else {
+            ytTasks.push(fetchYouTubeSearchItems(`puhutv ${effectiveCoreQuery}`, applyAdblock, ytController.signal));
+          } else if (explicitTurkishDub) {
             ytTasks.push(fetchYouTubeSearchItems(expandedQuery, applyAdblock, ytController.signal));
             if (preferFull) {
               ytTasks.push(fetchYouTubeSearchItems(expandedQuery, applyAdblock, ytController.signal, true));
             }
             if (expandedQuery !== effectiveCoreQuery) {
-              ytTasks.push(fetchYouTubeSearchItems(effectiveCoreQuery, applyAdblock, ytController.signal, preferFull));
+              ytTasks.push(fetchYouTubeSearchItems(effectiveCoreQuery, applyAdblock, ytController.signal, false));
             }
-            if (isClipOrSnippetQuery && query !== effectiveCoreQuery) {
-              // Match raw middle/end fragman/scene snippet against YouTube to resolve the real show/movie title
-              ytTasks.push(fetchYouTubeSearchItems(query, applyAdblock, ytController.signal));
+          } else {
+            // Default: search RAW (original audio/all) + Turkish Dub + Turkish Subtitled in parallel!
+            ytTasks.push(fetchYouTubeSearchItems(effectiveCoreQuery, applyAdblock, ytController.signal, false));
+            if (expandedQuery !== effectiveCoreQuery) {
+              ytTasks.push(fetchYouTubeSearchItems(expandedQuery, applyAdblock, ytController.signal, preferFull));
             }
+            if (!skipExtraExpansion) {
+              ytTasks.push(fetchYouTubeSearchItems(dubQueryVariant, applyAdblock, ytController.signal, false));
+              if (subQueryVariant) {
+                ytTasks.push(fetchYouTubeSearchItems(subQueryVariant, applyAdblock, ytController.signal, false));
+              }
+            }
+          }
+
+          if (isClipOrSnippetQuery && query !== effectiveCoreQuery) {
+            ytTasks.push(fetchYouTubeSearchItems(query, applyAdblock, ytController.signal));
           }
 
           const ytSettled = await Promise.allSettled(ytTasks);
@@ -1806,8 +1961,24 @@ async function fetchExternalSitesSearchItems(
             }
           }
 
+          if (rankedYt.length === 0 && ytAll.length > 0) {
+            const coreTokens = extractCoreTokens(effectiveCoreQuery);
+            const enrichedYt = ytAll
+              .map((raw) => enrichVideoFlags(raw))
+              .filter((it) => !isDisallowedNonTurkishDub(it, normCore, preferTurkishDub));
+            const tokenMatched =
+              coreTokens.length > 0
+                ? enrichedYt.filter((it) => {
+                    const hay = normalizeTrServer(`${it.title} ${it.channel}`);
+                    return coreTokens.some((tok) => hay.includes(tok));
+                  })
+                : enrichedYt;
+            rankedYt = tokenMatched.length > 0 ? tokenMatched : preferTurkishDub ? [] : enrichedYt;
+          }
+
           if (rankedYt.length > 0) {
-            finalResults = (await filterEmbeddableYouTubeItems(rankedYt, controller.signal)).slice(0, 36);
+            const embeddable = await filterEmbeddableYouTubeItems(rankedYt, controller.signal);
+            finalResults = (embeddable.length > 0 ? embeddable : rankedYt).slice(0, 36);
           }
         } finally {
           clearTimeout(ytTimeout);
@@ -1815,8 +1986,8 @@ async function fetchExternalSitesSearchItems(
         }
       }
 
-      // PHASE 2: ONLY if YouTube found ZERO valid Turkish-dubbed full results (or user explicitly requested non_youtube / external_sites),
-      // search STRICTLY inside Added Repos (external_sites also allows manual sites).
+      // PHASE 2: If YouTube returned zero results (or user explicitly requested non_youtube / external_sites),
+      // search inside Added Repos (external_sites also includes manual sites).
       if (finalResults.length === 0 && !isYouTubeOnly) {
         const targetSites =
           providerFilter === 'external_sites'
@@ -1829,13 +2000,30 @@ async function fetchExternalSitesSearchItems(
             extQuery,
             mode,
             targetSites,
-            controller.signal
+            controller.signal,
+            preferTurkishDub
           );
-          const rankedExt = rankSearchResults(extItems, extQuery, {
+          let rankedExt = rankSearchResults(extItems, extQuery, {
             preferFull,
             preferTurkishDub,
             mode,
           });
+          if (rankedExt.length === 0 && extItems.length > 0) {
+            const extTokens = extractCoreTokens(extQuery);
+            const enrichedExt = extItems.map((raw) => enrichVideoFlags(raw));
+            const dubFiltered = preferTurkishDub
+              ? enrichedExt.filter((it) => it.isTurkishDubbed)
+              : enrichedExt;
+            const pool = dubFiltered.length > 0 ? dubFiltered : enrichedExt;
+            const tokenMatched =
+              extTokens.length > 0
+                ? pool.filter((it) => {
+                    const hay = normalizeTrServer(`${it.title} ${it.channel}`);
+                    return extTokens.some((tok) => hay.includes(tok));
+                  })
+                : pool;
+            rankedExt = tokenMatched.length > 0 ? tokenMatched : pool;
+          }
           finalResults = rankedExt.slice(0, 36);
         } else if (isReposOnly) {
           return {
@@ -1847,14 +2035,15 @@ async function fetchExternalSitesSearchItems(
               results: [],
               error:
                 providerFilter === 'external_sites'
-                  ? 'Eklediğiniz site veya repo yok. Dizi & Film > Siteler & Repolar bölümünden ekleyin.'
-                  : 'Repolarda arama yapmak için Dizi & Film > Siteler & Repolar bölümünden en az bir repo ekleyin.',
+                  ? 'Eklediğiniz site veya repo yok. Ayarlar > Harici Repolar bölümünden ekleyin.'
+                  : 'Repolarda arama yapmak için Ayarlar > Harici Repolar bölümünden en az bir repo ekleyin.',
             },
           };
         }
       }
 
-      if (finalResults.length === 0) {
+      const safeResults = filterSafeItems(finalResults);
+      if (safeResults.length === 0) {
         return {
           status: 200,
           payload: {
@@ -1863,11 +2052,15 @@ async function fetchExternalSitesSearchItems(
             mode,
             provider: providerFilter,
             results: [],
-            error: isReposOnly
-              ? providerFilter === 'external_sites'
-                ? 'Eklediğiniz repo ve sitelerde bu aramayla eşleşen Türkçe dublajlı içerik bulunamadı.'
-                : 'Eklediğiniz repolarda bu aramayla eşleşen Türkçe dublajlı içerik bulunamadı.'
-              : 'Aradığınız içerik için YouTube ve eklenen repolarda eşleşen Türkçe dublajlı tam video bulunamadı.',
+            error: explicitTurkishDub
+              ? isReposOnly
+                ? 'Eklediğiniz repolarda bu aramayla eşleşen Türkçe dublajlı içerik bulunamadı. Altyazılı/orijinal ses sonuçları için sonuna "Türkçe dublaj" yazmadan arayın.'
+                : 'YouTube ve eklenen repolarda bu aramayla eşleşen Türkçe dublajlı içerik bulunamadı. Altyazılı/orijinal ses sonuçları için sonuna "Türkçe dublaj" yazmadan arayın.'
+              : isReposOnly
+                ? providerFilter === 'external_sites'
+                  ? 'Eklediğiniz repo ve sitelerde bu aramayla eşleşen güvenli içerik bulunamadı.'
+                  : 'Eklediğiniz repolarda bu aramayla eşleşen güvenli içerik bulunamadı. Ayarlar > Harici Repolar bölümünden kaynak adreslerini kontrol edin.'
+                : 'Aradığınız içerik için YouTube ve eklenen repolarda eşleşen güvenli dublajlı veya altyazılı video bulunamadı.',
           },
         };
       }
@@ -1877,7 +2070,7 @@ async function fetchExternalSitesSearchItems(
         resolvedQuery: resolvedFullTitle,
         mode,
         provider: providerFilter,
-        results: finalResults,
+        results: safeResults,
       };
       setBoundedCache(
         searchResponseCache,
@@ -1939,7 +2132,7 @@ async function fetchExternalSitesSearchItems(
   app.get('/api/search', async (req: Request, res: Response) => {
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const applyAdblock = req.query.adblock !== '0';
-    const preferTurkishDub = req.query.dub !== '0';
+    const preferTurkishDub = req.query.dub === '1' || req.query.dub === 'true';
     const preferFullFlag = req.query.full === '1';
     const mode = parseSearchMode(req.query.mode);
     const providerFilter = parseProviderFilter(req.query.provider);
@@ -1967,7 +2160,7 @@ async function fetchExternalSitesSearchItems(
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const query = typeof body.q === 'string' ? body.q.trim() : '';
     const applyAdblock = body.adblock !== false && body.adblock !== '0';
-    const preferTurkishDub = body.dub !== false && body.dub !== '0';
+    const preferTurkishDub = body.dub === true || body.dub === '1' || body.dub === 'true';
     const preferFullFlag = body.full === true || body.full === '1';
     const mode = parseSearchMode(body.mode);
     const providerFilter = parseProviderFilter(body.provider);
@@ -2190,6 +2383,10 @@ async function fetchExternalSitesSearchItems(
       res.status(400).json({ query, items: [], error: 'Geçerli bir dizi veya film adı girin.' });
       return;
     }
+    if (isAdultQuery(query)) {
+      res.json({ query, items: [], error: SAFE_SEARCH_BLOCK_MESSAGE });
+      return;
+    }
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
@@ -2328,7 +2525,7 @@ async function fetchExternalSitesSearchItems(
       for (const s of settled) {
         if (s.status === 'fulfilled') items.push(...s.value);
       }
-      res.json({ query, items });
+      res.json({ query, items: filterSafeItems(items) });
     } catch {
       res.status(502).json({ query, items: [], error: 'Katalog servisine şu an ulaşılamıyor.' });
     } finally {
@@ -2395,6 +2592,10 @@ async function fetchExternalSitesSearchItems(
     const timeout = setTimeout(() => controller.abort(), 11000);
     try {
       const parsed = await assertSafePublicUrl(rawUrl);
+      if (isAdultUrl(parsed.toString())) {
+        res.status(403).json({ ok: false, error: SAFE_SEARCH_BLOCK_MESSAGE });
+        return;
+      }
 
       // Already a direct HLS/MP4 URL
       if (/\.(m3u8|mp4|webm|m4v|ogg|mov)(\?|$)/i.test(parsed.pathname)) {
@@ -2887,7 +3088,8 @@ async function fetchExternalSitesSearchItems(
       const rankedClips = scoreMusicClipCandidates(ytRaw, matchedTitle || cleanTranscript, matchedArtist);
       const embeddable = await filterEmbeddableYouTubeItems(rankedClips, controller.signal);
 
-      const chosenVideo: SearchVideo | null = embeddable[0] || null;
+      const safeClips = filterSafeItems(embeddable);
+      const chosenVideo: SearchVideo | null = safeClips[0] || null;
       if (!chosenVideo) {
         res.status(404).json({
           ok: false,
@@ -3056,7 +3258,7 @@ async function fetchExternalSitesSearchItems(
       res.json({
         ok: true,
         query,
-        repos: candidates.slice(0, 12),
+        repos: filterSafeItems(candidates).slice(0, 12),
       });
     } catch {
       res.status(502).json({ ok: false, repos: [], error: 'Repo araması şu an yapılamadı.' });
@@ -3136,6 +3338,10 @@ async function fetchExternalSitesSearchItems(
 
     try {
       const parsedInput = await assertSafePublicUrl(rawUrl);
+      if (isAdultUrl(parsedInput.toString()) || isAdultContent({ name: customName, url: parsedInput.toString() })) {
+        res.status(403).json({ ok: false, error: SAFE_SEARCH_BLOCK_MESSAGE });
+        return;
+      }
       const ghMatch = parsedInput.hostname.toLowerCase().match(/^(?:www\.)?github\.com$/i)
         ? parsedInput.pathname.match(/^\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+?)(?:\.git|\/.*)?$/)
         : null;

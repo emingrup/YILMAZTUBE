@@ -20,6 +20,7 @@ import { PlayerView, type PlayerHandle } from './components/PlayerView';
 import { RepoSectionView } from './components/RepoSectionView';
 import { SettingsView } from './components/SettingsView';
 import { VoiceAssistantPanel } from './components/VoiceAssistantPanel';
+import { InteractiveVoicePopup } from './components/InteractiveVoicePopup';
 import {
   extractYouTubeVideoId,
   isDirectMediaUrl,
@@ -27,6 +28,12 @@ import {
 } from './lib/tvEngine';
 import { isRemoteMicrophoneEvent, moveSpatialFocus } from './lib/tvSpatialNav';
 import { registerRemoteVoiceTrigger } from './lib/nativeVoiceBridge';
+import {
+  SAFE_SEARCH_BLOCK_MESSAGE,
+  filterSafeItems,
+  isAdultQuery,
+  isAdultUrl,
+} from './lib/safeSearch';
 import { useWakeWord } from './lib/useWakeWord';
 import {
   DEFAULT_WAKE_WORD,
@@ -420,6 +427,15 @@ export function App() {
   const [openSitesTabTrigger, setOpenSitesTabTrigger] = useState(0);
   const [voiceSessionActive, setVoiceSessionActive] = useState(false);
   const [isAssistantSpeaking, setIsAssistantSpeaking] = useState(false);
+  const [assistantFullWindow, setAssistantFullWindow] = useState(false);
+  const [voiceLiveTranscript, setVoiceLiveTranscript] = useState('');
+  const [voicePopupReply, setVoicePopupReply] = useState<{
+    text: string;
+    actionLabel?: string;
+    error?: boolean;
+  } | null>(null);
+  const [voiceSearchCandidates, setVoiceSearchCandidates] = useState<VideoItem[]>([]);
+  const [pendingSelectedVideo, setPendingSelectedVideo] = useState<VideoItem | null>(null);
 
   const appContainerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<PlayerHandle>(null);
@@ -435,6 +451,9 @@ export function App() {
   const clientSearchCacheRef = useRef<Map<string, { items: VideoItem[]; ts: number }>>(new Map());
   const lastRepoResultsRef = useRef<VideoItem[]>([]);
   const lastRepoChoicesRef = useRef<RepoResultChoice[]>([]);
+  const lastSearchCandidatesRef = useRef<VideoItem[]>([]);
+  const pendingSelectedVideoRef = useRef<VideoItem | null>(null);
+  const lastVoiceSearchProviderRef = useRef<MediaProviderFilter>('all');
 
   useEffect(() => {
     saveJson(STORAGE_SETTINGS_KEY, settings);
@@ -669,6 +688,13 @@ export function App() {
     ): Promise<VideoItem[]> => {
       const trimmed = query.trim();
       if (!trimmed) return [];
+      if (isAdultQuery(trimmed)) {
+        setResults([]);
+        setLoading(false);
+        setSearchError(SAFE_SEARCH_BLOCK_MESSAGE);
+        notify(SAFE_SEARCH_BLOCK_MESSAGE);
+        return [];
+      }
       searchAbortRef.current?.abort();
       const seq = ++searchSeqRef.current;
 
@@ -701,13 +727,14 @@ export function App() {
               })),
           ].slice(0, 48);
 
+      const explicitTurkishDub = /\b(t[uü]rk[cç]e\s+dublaj|tr\s+dublaj)\s*$/i.test(trimmed);
       const sitesKey = activeExternalSites.map((s) => `${s.isRepo ? 'R' : 'S'}:${s.url}`).join('|');
       const cacheKey = `${trimmed.toLocaleLowerCase('tr-TR')}|${adblockEnabled ? 1 : 0}|${
-        preferFullLength ? 1 : 0
-      }|${mode}|${provider}|${sitesKey}`;
+        explicitTurkishDub ? 1 : 0
+      }|${preferFullLength ? 1 : 0}|${mode}|${provider}|${sitesKey}`;
       const cached = clientSearchCacheRef.current.get(cacheKey);
       if (cached && Date.now() - cached.ts < 300_000) {
-        setSearchError(cached.items.length > 0 ? null : 'İlgili Türkçe dublajlı tam içerik bulunamadı.');
+        setSearchError(cached.items.length > 0 ? null : 'Eşleşen güvenli içerik bulunamadı.');
         setResults(cached.items);
         setLoading(false);
         return cached.items;
@@ -725,7 +752,7 @@ export function App() {
           body: JSON.stringify({
             q: trimmed,
             adblock: adblockEnabled,
-            dub: true,
+            dub: explicitTurkishDub,
             full: preferFullLength,
             mode,
             provider,
@@ -735,7 +762,7 @@ export function App() {
         });
         const data = (await res.json()) as { results?: VideoItem[]; error?: string };
         if (seq !== searchSeqRef.current) return [];
-        const list = Array.isArray(data.results) ? data.results : [];
+        const list = filterSafeItems(Array.isArray(data.results) ? data.results : []);
         if (clientSearchCacheRef.current.size >= 80) {
           const oldestKey = clientSearchCacheRef.current.keys().next().value;
           if (oldestKey) clientSearchCacheRef.current.delete(oldestKey);
@@ -870,6 +897,10 @@ export function App() {
     async (rawInput: string) => {
       const input = rawInput.trim();
       if (!input) return;
+      if (isAdultUrl(input) || isAdultQuery(input)) {
+        notify(SAFE_SEARCH_BLOCK_MESSAGE);
+        return;
+      }
 
       const ytId = extractYouTubeVideoId(input);
       if (ytId) {
@@ -1269,7 +1300,10 @@ export function App() {
           notify(data.error || 'Repo içe aktarılamadı.');
           return null;
         }
-        const imported = data.repo;
+        const imported: ExternalRepo = {
+          ...data.repo,
+          providers: filterSafeItems(data.repo.providers || []),
+        };
         setExternalRepos((prev) => {
           const withoutDup = prev.filter(
             (r) => r.url.toLowerCase() !== imported.url.toLowerCase()
@@ -1398,6 +1432,13 @@ export function App() {
     setPendingClarifyText(null);
     lastRepoResultsRef.current = [];
     lastRepoChoicesRef.current = [];
+    lastSearchCandidatesRef.current = [];
+    setVoiceSearchCandidates([]);
+    pendingSelectedVideoRef.current = null;
+    setPendingSelectedVideo(null);
+    setVoiceLiveTranscript('');
+    setVoicePopupReply(null);
+    setAssistantFullWindow(false);
     setAssistantSeedTranscript('');
     setAssistantOpen(false);
     playerRef.current?.keepPlaying();
@@ -1409,6 +1450,12 @@ export function App() {
       followUpTimerRef.current = null;
     }
     setAssistantSeedTranscript(seed);
+    setAssistantFullWindow(false);
+    setVoicePopupReply((prev) =>
+      prev ?? {
+        text: 'Dinliyorum... Komutunuzu söyleyip durakladığınızda hemen uygulanır.',
+      }
+    );
     voiceSessionRef.current = true;
     setVoiceSessionActive(true);
     setAssistantOpen(true);
@@ -1451,9 +1498,10 @@ export function App() {
             setCurrentVideo(null);
             setFillScreen(false);
             if (!currentRepo) {
-              setActiveSection(cmd.askWhichToOpen && provider !== 'youtube' ? 'series_movies' : 'search');
+              setActiveSection(cmd.askWhichToOpen && provider === 'non_youtube' ? 'series_movies' : 'search');
             }
             setDockVisible(false);
+            lastVoiceSearchProviderRef.current = provider;
             const found = await performSearch(
               q,
               settings.adblockEnabled,
@@ -1462,6 +1510,10 @@ export function App() {
               provider,
               scopedSites
             );
+            lastSearchCandidatesRef.current = found;
+            setVoiceSearchCandidates(found);
+            pendingSelectedVideoRef.current = null;
+            setPendingSelectedVideo(null);
             if (cmd.askWhichToOpen || currentRepo) {
               lastRepoResultsRef.current = found;
               lastRepoChoicesRef.current = found.slice(0, 12).map((v, idx) => ({
@@ -1969,6 +2021,25 @@ export function App() {
             keepSessionOpen: keepOpen,
             repoSearchCount: repoSearchResults.length,
             repoChoices: lastRepoChoicesRef.current,
+            searchChoices: (lastSearchCandidatesRef.current.length > 0
+              ? lastSearchCandidatesRef.current
+              : displayedVideos
+            )
+              .slice(0, 16)
+              .map((v, idx) => ({
+                index: idx + 1,
+                title: v.title,
+                channel: v.channel,
+                isTurkishDubbed: v.isTurkishDubbed,
+                isSubtitled: v.isSubtitled,
+              })),
+            pendingSelectedVideo: pendingSelectedVideoRef.current
+              ? {
+                  title: pendingSelectedVideoRef.current.title,
+                  isTurkishDubbed: pendingSelectedVideoRef.current.isTurkishDubbed,
+                  isSubtitled: pendingSelectedVideoRef.current.isSubtitled,
+                }
+              : null,
           }
         );
 
@@ -1993,6 +2064,25 @@ export function App() {
             keepSessionOpen: false,
             repoSearchCount: repoSearchResults.length,
             repoChoices: lastRepoChoicesRef.current,
+            searchChoices: (lastSearchCandidatesRef.current.length > 0
+              ? lastSearchCandidatesRef.current
+              : displayedVideos
+            )
+              .slice(0, 16)
+              .map((v, idx) => ({
+                index: idx + 1,
+                title: v.title,
+                channel: v.channel,
+                isTurkishDubbed: v.isTurkishDubbed,
+                isSubtitled: v.isSubtitled,
+              })),
+            pendingSelectedVideo: pendingSelectedVideoRef.current
+              ? {
+                  title: pendingSelectedVideoRef.current.title,
+                  isTurkishDubbed: pendingSelectedVideoRef.current.isTurkishDubbed,
+                  isSubtitled: pendingSelectedVideoRef.current.isSubtitled,
+                }
+              : null,
           };
 
           const labels: string[] = [];
@@ -2059,8 +2149,92 @@ export function App() {
           if (typeof agentResult.speakRepliesToggle === 'boolean') {
             setSpeakReplies(agentResult.speakRepliesToggle);
           }
-          actionLabel = await executeAssistantCommand(agentResult);
-          combinedReplies = [agentResult.reply || 'Tamamdır.'];
+
+          // Multi-step interactive video selection (Step 2: choose video from results)
+          if (typeof agentResult.selectVideoIndex === 'number') {
+            const pool =
+              lastSearchCandidatesRef.current.length > 0
+                ? lastSearchCandidatesRef.current
+                : displayedVideos;
+            const picked = pool[Math.max(1, agentResult.selectVideoIndex) - 1] || null;
+            if (picked) {
+              pendingSelectedVideoRef.current = picked;
+              setPendingSelectedVideo(picked);
+              actionLabel = `Seçildi: ${agentResult.selectVideoIndex}. video`;
+              combinedReplies = [
+                `${agentResult.selectVideoIndex}. video "${picked.title}" seçildi. Türkçe dublaj mı, Türkçe altyazılı mı açılacak?`,
+              ];
+            }
+          } else {
+            actionLabel = await executeAssistantCommand(agentResult);
+            combinedReplies = [agentResult.reply || 'Tamamdır.'];
+          }
+
+          // Multi-step interactive audio variant choice (Step 3: Türkçe dublaj vs Altyazılı/Orijinal)
+          if (agentResult.audioChoice && pendingSelectedVideoRef.current) {
+            let target = pendingSelectedVideoRef.current;
+            const baseTitle = target.title
+              .replace(/\b(?:t[uü]rk[cç]e\s+dublaj|tr\s+dublaj|t[uü]rk[cç]e\s+altyaz[ıi]l[ıi]|altyaz[ıi]l[ıi]|full\s+film|tek\s+par[cç]a)\b/gi, ' ')
+              .replace(/[[\]()]+/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim();
+            const searchProv = lastVoiceSearchProviderRef.current || 'all';
+            if (agentResult.audioChoice === 'dub') {
+              handleUpdateSettings({ turkishDubbedEnabled: true, subtitlesDisabled: true });
+              if (!target.isTurkishDubbed && baseTitle.length >= 2) {
+                const dubHits = await performSearch(
+                  `${baseTitle} türkçe dublaj`,
+                  settings.adblockEnabled,
+                  false,
+                  'all',
+                  searchProv
+                );
+                const bestDub = dubHits.find((x) => x.isTurkishDubbed);
+                if (bestDub) {
+                  target = bestDub;
+                  pendingSelectedVideoRef.current = bestDub;
+                  setPendingSelectedVideo(bestDub);
+                }
+              }
+              actionLabel = 'Türkçe Dublaj';
+            } else if (agentResult.audioChoice === 'sub') {
+              handleUpdateSettings({ turkishDubbedEnabled: false, subtitlesDisabled: false });
+              if (target.isTurkishDubbed && baseTitle.length >= 2) {
+                const subHits = await performSearch(
+                  `${baseTitle} türkçe altyazılı`,
+                  settings.adblockEnabled,
+                  false,
+                  'all',
+                  searchProv
+                );
+                const bestSub =
+                  subHits.find((x) => x.isSubtitled) || subHits.find((x) => !x.isTurkishDubbed);
+                if (bestSub) {
+                  target = bestSub;
+                  pendingSelectedVideoRef.current = bestSub;
+                  setPendingSelectedVideo(bestSub);
+                }
+              }
+              actionLabel = 'Altyazılı · Orijinal';
+            }
+          }
+
+          // Multi-step interactive open/confirm (Step 4: "videoyu aç" or "tamam")
+          if (agentResult.confirmOpen && pendingSelectedVideoRef.current) {
+            const toOpen = pendingSelectedVideoRef.current;
+            openVideo(toOpen);
+            actionLabel = agentResult.openAndClose ? `Açıldı: ${toOpen.title}` : `Oynatılıyor: ${toOpen.title}`;
+            if (agentResult.openAndClose || agentResult.endedWithTamam || agentResult.closeAssistant) {
+              pendingSelectedVideoRef.current = null;
+              setPendingSelectedVideo(null);
+              lastSearchCandidatesRef.current = [];
+              setVoiceSearchCandidates([]);
+              combinedReplies = [`"${toOpen.title}" oynatıcıda açılıyor. İyi seyirler!`];
+            } else {
+              combinedReplies = [`"${toOpen.title}" oynatıcıda açıldı. Bitirmek için "tamam" deyin.`];
+            }
+          }
+
           if (agentResult.actionType === 'repo_search') {
             if (actionLabel && !actionLabel.includes('bulunamadı')) {
               agentResult = {
@@ -2075,34 +2249,35 @@ export function App() {
               combinedReplies = ['Eşleşen repo bulunamadı. Farklı bir konu söyleyebilirsiniz.'];
             }
           } else if (agentResult.actionType === 'search' && agentResult.askWhichToOpen) {
-            const found = lastRepoResultsRef.current;
-            const choices = lastRepoChoicesRef.current;
-            if (found.length > 0 && choices.length > 0) {
-              const uniqueRepos = Array.from(new Set(choices.map((c) => c.repoName))).slice(0, 6);
-              const repoListText = uniqueRepos.join(', ');
+            const found = lastSearchCandidatesRef.current;
+            if (found.length > 0) {
               agentResult = {
                 ...agentResult,
                 expectingFollowUp: true,
-                nextPendingIntent: 'choose_repo_result_to_play',
+                nextPendingIntent: 'choose_search_result',
                 closeAssistant: false,
                 endedWithTamam: false,
               };
+              const firstPreview = found
+                .slice(0, 2)
+                .map((v, i) => `${i + 1}: ${v.title.slice(0, 32)}`)
+                .join(', ');
               combinedReplies = [
-                `${found.length} sonuç bulundu (${repoListText}). Hangisi açılsın? Repo ismini söyleyebilirsiniz.`,
+                `${found.length} sonuç bulundu (${firstPreview}...). Hangisi açılacak? Sıra numarasını veya video adını söyleyin.`,
               ];
             } else if (
               externalRepos.filter((r) => r.enabled).length === 0 &&
-              agentResult.providerFilter !== 'youtube'
+              agentResult.providerFilter === 'non_youtube'
             ) {
               lastRepoResultsRef.current = [];
               lastRepoChoicesRef.current = [];
               agentResult = {
                 ...agentResult,
-                expectingFollowUp: false,
-                nextPendingIntent: null,
+                expectingFollowUp: true,
+                nextPendingIntent: 'conversation',
               };
               combinedReplies = [
-                'Henüz eklenmiş aktif repo yok. Önce "repo ara" diyerek repo ekleyebilirsiniz.',
+                'Henüz eklenmiş aktif repo yok. Ayarlar > Harici Repolar bölümünden ekleyebilir veya YouTube\'da arayabilirsiniz.',
               ];
             } else {
               lastRepoResultsRef.current = [];
@@ -2114,8 +2289,8 @@ export function App() {
               };
               combinedReplies = [
                 `"${agentResult.query}" için ${
-                  agentResult.providerFilter === 'youtube' ? "YouTube'da" : 'eklenen repolarda'
-                } eşleşen Türkçe dublajlı sonuç bulunamadı. Başka bir içerik aramak ister misiniz?`,
+                  agentResult.providerFilter === 'youtube' ? "YouTube'da" : 'YouTube ve repolarda'
+                } eşleşen sonuç bulunamadı. Başka bir içerik aramak ister misiniz?`,
               ];
             }
           }
@@ -2139,24 +2314,10 @@ export function App() {
         );
 
         const wantsFollowUp =
-          Boolean(agentResult.expectingFollowUp) &&
+          (Boolean(agentResult.expectingFollowUp) || !agentResult.endedWithTamam) &&
           !agentResult.endedWithTamam &&
           !agentResult.closeAssistant &&
           !isMusicListenCmd;
-
-        if (wantsFollowUp || isMusicListenCmd) {
-          voiceSessionRef.current = true;
-          setVoiceSessionActive(true);
-          setAssistantOpen(true);
-        } else {
-          voiceSessionRef.current = false;
-          setVoiceSessionActive(false);
-          setPendingIntent(null);
-          setPendingClarifyText(null);
-          if (agentResult.closeAssistant || agentResult.endedWithTamam || agentResult.actionType !== 'answer_only') {
-            setAssistantOpen(false);
-          }
-        }
 
         const replyText = combinedReplies.filter(Boolean).join(' ') || 'Tamamdır.';
         setAssistantMessages((prev) => [
@@ -2168,7 +2329,29 @@ export function App() {
             actionLabel: actionLabel || undefined,
           },
         ]);
-        notify(replyText);
+
+        if (wantsFollowUp || isMusicListenCmd) {
+          voiceSessionRef.current = true;
+          setVoiceSessionActive(true);
+          setAssistantOpen(true);
+          setVoicePopupReply({
+            text: replyText,
+            actionLabel: actionLabel || undefined,
+          });
+        } else {
+          voiceSessionRef.current = false;
+          setVoiceSessionActive(false);
+          setPendingIntent(null);
+          setPendingClarifyText(null);
+          pendingSelectedVideoRef.current = null;
+          setPendingSelectedVideo(null);
+          lastSearchCandidatesRef.current = [];
+          setVoiceSearchCandidates([]);
+          setVoicePopupReply(null);
+          setAssistantFullWindow(false);
+          setAssistantOpen(false);
+          notify(replyText);
+        }
 
         const explicitlyPausedOrLeft =
           pausedOrLeftVideo ||
@@ -2232,6 +2415,9 @@ export function App() {
       pendingIntent,
       pendingClarifyText,
       executeAssistantCommand,
+      handleUpdateSettings,
+      openVideo,
+      performSearch,
       notify,
       speakAssistantReply,
     ]
@@ -2431,7 +2617,7 @@ export function App() {
           ? '[data-tv-scope="folder-picker"]'
           : accountModalOpen
             ? '[data-tv-scope="account"]'
-            : assistantOpen && settings.assistantWindowEnabled
+            : assistantOpen && assistantFullWindow
               ? '[data-tv-scope="assistant"]'
               : undefined;
         if (moveSpatialFocus(dir, scope)) {
@@ -2443,7 +2629,7 @@ export function App() {
       // 4. Media / Playback Remote Shortcuts (when not typing or inside modals)
       if (
         isTyping ||
-        (assistantOpen && settings.assistantWindowEnabled) ||
+        (assistantOpen && assistantFullWindow) ||
         accountModalOpen ||
         folderPickerVideo ||
         !currentVideo
@@ -2910,16 +3096,22 @@ export function App() {
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-                {displayedVideos.map((video) => {
+                {displayedVideos.map((video, cardIdx) => {
                   const savedItem = library.find((v) => v.id === video.id);
                   const saved = Boolean(savedItem);
                   const folderName = savedItem?.folderId
                     ? libraryFolders.find((f) => f.id === savedItem.folderId)?.name
                     : undefined;
+                  const showVoiceIndex =
+                    voiceSessionActive && pendingIntent === 'choose_search_result' && cardIdx < 12;
                   return (
                     <article
                       key={`${activeSection}-${video.id}`}
-                      className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#14161f] transition-colors duration-150 hover:border-white/25 hover:bg-[#1a1d29]"
+                      className={`flex flex-col overflow-hidden rounded-2xl border bg-[#14161f] transition-colors duration-150 hover:border-white/25 hover:bg-[#1a1d29] ${
+                        pendingSelectedVideo?.id === video.id
+                          ? 'border-[#32d74b] ring-2 ring-[#32d74b]/50'
+                          : 'border-white/10'
+                      }`}
                     >
                       <button
                         type="button"
@@ -2946,6 +3138,11 @@ export function App() {
                             }}
                             className="h-full w-full object-cover"
                           />
+                          {showVoiceIndex && (
+                            <span className="absolute top-2 right-2 flex h-7 min-w-[28px] items-center justify-center rounded-lg bg-[#0a84ff] px-2 text-xs font-extrabold text-white shadow-lg">
+                              {cardIdx + 1}
+                            </span>
+                          )}
                           {video.provider && video.provider !== 'YouTube' && (
                             <span className="absolute top-2 left-2 rounded-lg border border-white/20 bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#86c5ff]">
                               {video.provider}
@@ -2968,6 +3165,12 @@ export function App() {
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-semibold text-[#9ef5aa]">TR Dublaj</span>
+                              </>
+                            )}
+                            {!video.isTurkishDubbed && video.isSubtitled && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-semibold text-[#ffd580]">Altyazılı · Orijinal</span>
                               </>
                             )}
                             {video.isFullLength && (
@@ -3032,7 +3235,7 @@ export function App() {
 
       <VoiceAssistantPanel
         open={assistantOpen}
-        showWindow={settings.assistantWindowEnabled}
+        showWindow={assistantFullWindow}
         autoListenTrigger={autoListenTrigger}
         musicListenTrigger={musicListenTrigger}
         seedTranscript={assistantSeedTranscript}
@@ -3048,7 +3251,31 @@ export function App() {
         onMusicAudioResult={(payload) => void handleMusicAudioResult(payload)}
         onSelectRepoCandidate={(idx) => void handleVoiceUtterance(`${idx}. repoyu ekle`)}
         onListeningChange={setAssistantListening}
+        onLiveTranscriptChange={setVoiceLiveTranscript}
         onNotify={notify}
+        onClose={closeVoiceAssistant}
+      />
+
+      <InteractiveVoicePopup
+        open={assistantOpen && !assistantFullWindow}
+        listening={assistantListening}
+        processing={assistantProcessing}
+        speakReplies={speakReplies}
+        liveTranscript={voiceLiveTranscript}
+        replyText={
+          voicePopupReply?.text ||
+          'Dinliyorum... Komutunuzu söyleyip durakladığınızda hemen uygulanır.'
+        }
+        actionLabel={voicePopupReply?.actionLabel}
+        error={voicePopupReply?.error}
+        pendingIntent={pendingIntent}
+        searchCandidates={voiceSearchCandidates}
+        pendingSelectedVideo={pendingSelectedVideo}
+        onToggleListen={() => setAutoListenTrigger((n) => n + 1)}
+        onToggleSpeakReplies={() => setSpeakReplies((v) => !v)}
+        onOpenFullWindow={() => setAssistantFullWindow(true)}
+        onQuickUtterance={(txt) => void handleVoiceUtterance(txt)}
+        onFinishTamam={() => void handleVoiceUtterance('tamam')}
         onClose={closeVoiceAssistant}
       />
 
@@ -3085,7 +3312,7 @@ export function App() {
         onClose={() => setAccountModalOpen(false)}
       />
 
-      {toast && (
+      {toast && !(assistantOpen && !assistantFullWindow) && (
         <div
           role="status"
           className="pointer-events-none fixed right-4 bottom-20 z-40 max-w-sm rounded-2xl border border-white/15 bg-[#181a22]/95 px-4 py-2.5 text-sm font-semibold text-white shadow-2xl md:bottom-5"
