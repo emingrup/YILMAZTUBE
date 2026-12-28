@@ -10,7 +10,7 @@ async function createApp() {
   app.disable('x-powered-by');
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'novatv-player', assistant: 'local' });
+    res.json({ ok: true, app: 'yilmaztube', assistant: 'local' });
   });
 
   const distPath = path.resolve(process.cwd(), 'dist');
@@ -34,11 +34,11 @@ async function createApp() {
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`NovaTV Player listening on http://${HOST}:${PORT}`);
+    console.log(`YILMAZTUBE listening on http://${HOST}:${PORT}`);
   });
 }
 
 createApp().catch((err) => {
-  console.error('Failed to start NovaTV Player:', err);
+  console.error('Failed to start YILMAZTUBE:', err);
   process.exit(1);
 });

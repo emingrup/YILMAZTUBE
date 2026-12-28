@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NovaTVPlayer"
+rootProject.name = "YILMAZTUBE"
 include(":app")

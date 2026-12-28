@@ -77,7 +77,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
 export const DEMO_MEDIA: MediaItem[] = [
   {
     id: 'demo-1',
-    title: 'NovaTV Tanıtım Filmi',
+    title: 'YILMAZTUBE Tanıtım Filmi',
     kind: 'video',
     format: '4K · MP4',
     duration: '02:40',
@@ -213,14 +213,14 @@ export function formatTime(seconds: number): string {
 }
 
 export function loadSettings(): PlayerSettings {
-  return loadStored<PlayerSettings>('novatv.player.v2.settings', DEFAULT_SETTINGS);
+  return loadStored<PlayerSettings>('yilmaztube.v1.settings', DEFAULT_SETTINGS);
 }
 
 export function useStoredSettings(): [PlayerSettings, React.Dispatch<React.SetStateAction<PlayerSettings>>] {
   const [settings, setSettings] = useState<PlayerSettings>(loadSettings);
   useEffect(() => {
     try {
-      window.localStorage.setItem('novatv.player.v2.settings', JSON.stringify(settings));
+      window.localStorage.setItem('yilmaztube.v1.settings', JSON.stringify(settings));
     } catch {
       // Ignore storage errors
     }

@@ -1,4 +1,4 @@
-name: Release Android APK & Linux AppImage
+name: Release YILMAZTUBE APK & Linux AppImage
 
 on:
   push:
@@ -106,16 +106,16 @@ jobs:
         working-directory: android
         run: |
           gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ../NovaTV-Player-android-universal.apk
-          ls -lh ../NovaTV-Player-android-universal.apk
+          cp app/build/outputs/apk/release/app-release.apk ../YILMAZTUBE-android-universal.apk
+          ls -lh ../YILMAZTUBE-android-universal.apk
 
       - name: Build Linux Electron AppImage
         working-directory: electron
         run: |
           npm install --no-audit --no-fund
           npx electron-builder --linux AppImage --publish never
-          cp release/NovaTV-Player-linux-x86_64.AppImage ../NovaTV-Player-linux-x86_64.AppImage
-          ls -lh ../NovaTV-Player-linux-x86_64.AppImage
+          cp release/YILMAZTUBE-linux-x86_64.AppImage ../YILMAZTUBE-linux-x86_64.AppImage
+          ls -lh ../YILMAZTUBE-linux-x86_64.AppImage
 
       - name: Determine release tag
         id: meta
@@ -130,9 +130,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "NovaTV Player ${{ steps.meta.outputs.tag }}"
+          name: "YILMAZTUBE ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           make_latest: "true"
           files: |
-            NovaTV-Player-android-universal.apk
-            NovaTV-Player-linux-x86_64.AppImage
+            YILMAZTUBE-android-universal.apk
+            YILMAZTUBE-linux-x86_64.AppImage

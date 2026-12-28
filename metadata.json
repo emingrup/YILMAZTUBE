@@ -1,5 +1,5 @@
 {
-  "name": "NovaTV Player",
-  "description": "TV Box uyumlu çoklu medya oynatıcı — macOS Metal siyah arayüz, YouTube açılışı, kumanda mikrofonuyla çalışan ücretsiz yerel asistan.",
+  "name": "YILMAZTUBE",
+  "description": "YILMAZTUBE",
   "requestFramePermissions": ["microphone"]
 }

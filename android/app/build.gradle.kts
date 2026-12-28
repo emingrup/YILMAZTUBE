@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.novatv.player"
+    namespace = "com.yilmazgiller.tube"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.novatv.player"
+        applicationId = "com.yilmazgiller.tube"
         minSdk = 21
         targetSdk = 34
         versionCode = 2

@@ -38,7 +38,7 @@ import { LibraryView } from './components/views/LibraryView';
 import { FavoritesView, HistoryView, UsersView, nextUserColor } from './components/views/CollectionViews';
 import { SettingsView } from './components/views/SettingsView';
 
-const POSITIONS_KEY = 'novatv.player.v2.positions';
+const POSITIONS_KEY = 'yilmaztube.v1.positions';
 
 function loadPositions(): Record<string, number> {
   try {
@@ -78,12 +78,12 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const clock = useClock();
 
-  const [library, setLibrary] = usePersistentArray<MediaItem>('novatv.player.v2.library', []);
-  const [favorites, setFavorites] = usePersistentArray<string>('novatv.player.v2.favorites', []);
-  const [history, setHistory] = usePersistentArray<HistoryEntry>('novatv.player.v2.history', []);
-  const [users, setUsers] = usePersistentArray<UserProfile>('novatv.player.v2.users', [DEFAULT_USER]);
+  const [library, setLibrary] = usePersistentArray<MediaItem>('yilmaztube.v1.library', []);
+  const [favorites, setFavorites] = usePersistentArray<string>('yilmaztube.v1.favorites', []);
+  const [history, setHistory] = usePersistentArray<HistoryEntry>('yilmaztube.v1.history', []);
+  const [users, setUsers] = usePersistentArray<UserProfile>('yilmaztube.v1.users', [DEFAULT_USER]);
   const [activeUserId, setActiveUserId] = usePersistentState<string | null>(
-    'novatv.player.v2.activeUser',
+    'yilmaztube.v1.activeUser',
     DEFAULT_USER.id
   );
 
@@ -693,7 +693,7 @@ export default function App() {
           thumbnail: '',
           url: st.playerItem.url || '',
           source: 'direct',
-          provider: 'NovaTV Player',
+          provider: 'YILMAZTUBE',
         }
       : null;
     return {

@@ -1,4 +1,4 @@
-// Ported constants & helpers from NovaTV Stream main.py
+// Ported constants & helpers from YILMAZTUBE main.py
 
 export const TV_URL = 'https://www.youtube.com/tv';
 

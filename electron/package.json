@@ -1,8 +1,8 @@
 {
-  "name": "novatv-player-desktop",
-  "productName": "NovaTV Player",
+  "name": "yilmaztube-desktop",
+  "productName": "YILMAZTUBE",
   "version": "2.0.0",
-  "description": "NovaTV Player Linux Desktop (AppImage) — TV Box uyumlu çoklu medya oynatıcı",
+  "description": "YILMAZTUBE Linux Desktop (AppImage)",
   "main": "main.cjs",
   "license": "UNLICENSED",
   "dependencies": {
@@ -13,9 +13,9 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.novatv.player",
-    "productName": "NovaTV Player",
-    "artifactName": "NovaTV-Player-linux-x86_64.${ext}",
+    "appId": "com.yilmazgiller.tube",
+    "productName": "YILMAZTUBE",
+    "artifactName": "YILMAZTUBE-linux-x86_64.${ext}",
     "directories": {
       "output": "release"
     },
@@ -33,7 +33,7 @@
       ],
       "category": "AudioVideo",
       "icon": "icon.png",
-      "executableName": "novatv-player"
+      "executableName": "yilmaztube"
     }
   }
 }

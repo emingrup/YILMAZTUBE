@@ -770,7 +770,7 @@ function matchDeterministicCommand(
     return {
       actionType: 'answer_only',
       reply:
-        'Çok iyiyim, teşekkür ederim. Ben NovaTV sesli asistanınızım. Bugün hangi diziyi, filmi veya müziği açmamı istersiniz?',
+        'Çok iyiyim, teşekkür ederim. Ben YILMAZTUBE sesli asistanınızım. Bugün hangi diziyi, filmi veya müziği açmamı istersiniz?',
       expectingFollowUp: true,
       nextPendingIntent: 'play_topic',
     };
@@ -2869,7 +2869,7 @@ function interpretNormalizedCommand(
     }
   }
 
-  // Default fallback for clear multi-word topics or explicit YouTube / YouTube dışı query: search directly inside NovaTV
+  // Default fallback for clear multi-word topics or explicit YouTube / YouTube dışı query: search directly inside YILMAZTUBE
   const fullIntent = isFullLengthMediaQuery(effectiveNorm);
   const finalQuery = fullIntent ? cleanMediaTitleQuery(effectiveRaw) : effectiveRaw;
   return {
@@ -2991,7 +2991,7 @@ export function splitVoiceCommandChain(
 }
 
 /**
- * Local, zero-cost, offline-capable Turkish Voice & Command Agent for NovaTV Stream.
+ * Local, zero-cost, offline-capable Turkish Voice & Command Agent for YILMAZTUBE.
  * Automatically corrects ASR speech errors, supports custom wake word, and chains commands until "tamam".
  */
 export function runLocalVoiceAgent(rawUtterance: string, ctx: AgentContext): AgentResult {

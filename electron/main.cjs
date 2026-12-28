@@ -107,7 +107,7 @@ async function createWindow() {
     height: 900,
     minWidth: 800,
     minHeight: 540,
-    title: 'NovaTV Player',
+    title: 'YILMAZTUBE',
     backgroundColor: '#050506',
     icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,

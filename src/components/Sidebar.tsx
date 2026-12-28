@@ -72,8 +72,8 @@ export function Sidebar({
   return (
     <aside className="nv-sidebar" aria-label="Menü">
       <div className="nv-brand">
-        <img src="/icon.png" alt="NovaTV Player" />
-        <div className="nv-brand-title">NovaTV Player</div>
+        <img src="/icon.png" alt="YILMAZTUBE" />
+        <div className="nv-brand-title">YILMAZTUBE</div>
       </div>
 
       <nav className="nv-menu">

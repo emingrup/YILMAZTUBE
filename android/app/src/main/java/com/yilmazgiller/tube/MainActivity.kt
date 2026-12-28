@@ -1,4 +1,4 @@
-package com.novatv.player
+package com.yilmazgiller.tube
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -58,7 +58,7 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
 
     companion object {
-        private const val PREFS_NAME = "novatv_prefs"
+        private const val PREFS_NAME = "yilmaztube_prefs"
         private const val KEY_SPLASH_DURATION = "splash_duration_ms"
         private const val DEFAULT_SPLASH_DURATION = 2000
     }
@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .background(ComposeColor(0xFF0B0E15))
             ) {
-                NovaPlayerScreen(
+                YilmazTubeScreen(
                     onWebViewReady = { view ->
                         webView = view
                         view.addJavascriptInterface(NativeVoiceBridge(), "NovaNativeVoice")
@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // Capture the remote mic/search/assist keys before Android can hand them to Google Assistant.
-    // Pressing the remote microphone key always locks back into NovaTV Player and opens the assistant.
+    // Pressing the remote microphone key always locks back into YILMAZTUBE and opens the assistant.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode in remoteMicKeyCodes) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -621,7 +621,7 @@ private fun SplashScreenImage() {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun NovaPlayerScreen(
+private fun YilmazTubeScreen(
     onWebViewReady: (WebView) -> Unit,
     onPageReady: () -> Unit,
     onAttachContainer: (FrameLayout) -> Unit,
