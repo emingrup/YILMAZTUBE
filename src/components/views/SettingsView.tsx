@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   BellRing,
+  Globe,
   Mic,
   Monitor,
   MonitorPlay,
@@ -101,31 +102,8 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
 
       {activeTab === 'general' ? (
         <div className="nv-stack">
-          <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
-            <Switch
-              on={settings.speakReplies}
-              label="Sesli yanıt"
-              onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
-            />
-          </Row>
-          <Row icon={<BellRing size={17} />} title="Uyandırma">
-            <Switch
-              on={settings.wakeWordEnabled}
-              label="Uyandırma"
-              onToggle={() => onChange({ wakeWordEnabled: !settings.wakeWordEnabled })}
-            />
-          </Row>
-          <Row icon={<Mic size={17} />} title="Kelime">
-            <input
-              data-tv-focusable="true"
-              className="nv-input"
-              style={{ width: 170 }}
-              value={settings.wakeWord}
-              maxLength={24}
-              disabled={!settings.wakeWordEnabled}
-              onChange={(e) => onChange({ wakeWord: e.target.value })}
-              aria-label="Uyandırma kelimesi"
-            />
+          <Row icon={<Globe size={17} />} title="Dil">
+            <span className="nv-pill">Türkçe</span>
           </Row>
           <Row icon={<Monitor size={17} />} title="Splash">
             {SPLASH_OPTIONS.map((opt) => (
@@ -192,36 +170,68 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
       ) : null}
 
       {activeTab === 'assistant' ? (
-        <div className="nv-stack">
-          <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
-            <Switch
-              on={settings.speakReplies}
-              label="Sesli yanıt"
-              onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
-            />
-          </Row>
-          <Row icon={<Mic size={17} />} title="Ses">
-            {VOICE_STYLES.map((style) => (
-              <button
-                key={style.key}
-                type="button"
+        <section className="nv-card nv-assist-card" aria-label="ASİSTANIM">
+          <header className="nv-assist-head">
+            <span className="nv-assist-orb" aria-hidden="true">
+              <Sparkles size={19} />
+            </span>
+            <div>
+              <div className="nv-assist-title">ASİSTANIM</div>
+              <div className="nv-assist-meta">Türkçe</div>
+            </div>
+          </header>
+          <div className="nv-stack">
+            <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
+              <Switch
+                on={settings.speakReplies}
+                label="Sesli yanıt"
+                onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
+              />
+            </Row>
+            <Row icon={<BellRing size={17} />} title="Uyandırma">
+              <Switch
+                on={settings.wakeWordEnabled}
+                label="Uyandırma"
+                onToggle={() => onChange({ wakeWordEnabled: !settings.wakeWordEnabled })}
+              />
+            </Row>
+            <Row icon={<Mic size={17} />} title="Kelime">
+              <input
                 data-tv-focusable="true"
-                className={`nv-tab ${settings.voiceStyle === style.key ? 'active' : ''}`}
-                style={{ padding: '8px 12px', fontSize: 12 }}
-                onClick={() => onChange({ voiceStyle: style.key })}
-              >
-                {style.label}
-              </button>
-            ))}
-          </Row>
-          <Row icon={<Sparkles size={17} />} title="Yazılı giriş">
-            <Switch
-              on={settings.assistantWindowEnabled}
-              label="Yazılı giriş"
-              onToggle={() => onChange({ assistantWindowEnabled: !settings.assistantWindowEnabled })}
-            />
-          </Row>
-        </div>
+                className="nv-input"
+                style={{ width: 170 }}
+                value={settings.wakeWord}
+                maxLength={24}
+                disabled={!settings.wakeWordEnabled}
+                onChange={(e) => onChange({ wakeWord: e.target.value })}
+                aria-label="Uyandırma kelimesi"
+              />
+            </Row>
+            <Row icon={<Mic size={17} />} title="Ses">
+              {VOICE_STYLES.map((style) => (
+                <button
+                  key={style.key}
+                  type="button"
+                  data-tv-focusable="true"
+                  className={`nv-tab ${settings.voiceStyle === style.key ? 'active' : ''}`}
+                  style={{ padding: '8px 12px', fontSize: 12 }}
+                  onClick={() => onChange({ voiceStyle: style.key })}
+                >
+                  {style.label}
+                </button>
+              ))}
+            </Row>
+            <Row icon={<Sparkles size={17} />} title="Yazılı giriş">
+              <Switch
+                on={settings.assistantWindowEnabled}
+                label="Yazılı giriş"
+                onToggle={() =>
+                  onChange({ assistantWindowEnabled: !settings.assistantWindowEnabled })
+                }
+              />
+            </Row>
+          </div>
+        </section>
       ) : null}
     </div>
   );

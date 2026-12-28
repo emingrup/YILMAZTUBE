@@ -920,6 +920,51 @@ button[data-tv-focusable="true"]:active {
   background: rgba(255, 214, 10, 0.12);
 }
 
+/* ---------- Assistant settings card ---------- */
+.nv-assist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.nv-assist-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 2px 2px 2px;
+}
+
+.nv-assist-orb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 13px;
+  background: linear-gradient(150deg, #c4c4c9, #7e7e84 48%, #3c3c3f);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 0, 0, 0.45);
+  color: #0b0b0c;
+}
+
+.nv-assist-title {
+  font-size: 16px;
+  font-weight: 720;
+  letter-spacing: 0.08em;
+}
+
+.nv-assist-meta {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--nv-muted);
+}
+
+.nv-assist-card .nv-setting-row {
+  background: linear-gradient(160deg, #212123, #151516);
+}
+
 /* ---------- Settings / Users / Lists ---------- */
 .nv-tabs {
   display: flex;

@@ -137,6 +137,8 @@ async function createWindow() {
   await mainWindow.loadURL(baseUrl);
 }
 
+app.commandLine.appendSwitch('lang', 'tr-TR');
+
 app.whenReady().then(() => {
   void createWindow().catch(() => {
     stopLocalServer();
