@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, Mic } from 'lucide-react';
-import type { AssistantCommandResponse, AssistantMessage, PendingAgentIntent, SidebarSection, VideoItem } from './types';
+import type {
+  AssistantCommandResponse,
+  AssistantMessage,
+  DownloadFormat,
+  PendingAgentIntent,
+  SidebarSection,
+  VideoItem,
+} from './types';
 import type { AgentContext, AgentResult } from './lib/voiceAgent';
 import {
   normalizeTr,
@@ -22,6 +29,7 @@ import {
   DEFAULT_USER,
   DEMO_MEDIA,
   pickAccent,
+  qualityLabel,
   useClock,
   usePersistentArray,
   usePersistentState,
@@ -55,6 +63,64 @@ function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'K';
   return parts.slice(0, 2).map((p) => p[0]?.toLocaleUpperCase('tr-TR') ?? '').join('');
+}
+
+function safeFileName(title: string): string {
+  return title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'medya';
+}
+
+async function downloadMedia(
+  item: MediaItem,
+  format: DownloadFormat
+): Promise<{ ok: boolean; message: string }> {
+  if (!item.url) return { ok: false, message: 'Önce medya aç' };
+  if (item.url.startsWith('blob:')) {
+    const ext =
+      item.format.match(/\b(mp4|webm|mkv|mov|m4v|mp3|m4a|wav|flac|ogg)\b/i)?.[1]?.toLowerCase() ??
+      format;
+    try {
+      const a = document.createElement('a');
+      a.href = item.url;
+      a.download = `${safeFileName(item.title)}.${ext}`;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return { ok: true, message: `${format.toUpperCase()} indiriliyor` };
+    } catch {
+      return { ok: false, message: 'İndirilemedi' };
+    }
+  }
+  try {
+    const res = await fetch('/api/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        format,
+        mode: format === 'mp4' ? 'video' : 'audio',
+        url: item.url,
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; message?: string; error?: string } | null;
+    if (res.ok && data?.ok) {
+      return { ok: true, message: data.message || `${format.toUpperCase()} indirildi` };
+    }
+    return { ok: false, message: data?.error || 'İndirme başarısız' };
+  } catch {
+    try {
+      const a = document.createElement('a');
+      a.href = item.url;
+      a.download = `${safeFileName(item.title)}.${format}`;
+      a.rel = 'noopener';
+      a.target = '_blank';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return { ok: true, message: `${format.toUpperCase()} indiriliyor` };
+    } catch {
+      return { ok: false, message: 'İndirilemedi' };
+    }
+  }
 }
 
 interface AppSnapshot {
@@ -173,6 +239,19 @@ export default function App() {
   useEffect(() => {
     setNativeSplashDuration(settings.splashDurationMs);
   }, [settings.splashDurationMs]);
+
+  // Sol Menü Odak Kilidi: yalnızca Kitaplık görünür ve odak Kitaplık'ta başlar.
+  useEffect(() => {
+    if (!settings.menuLockEnabled) return;
+    setOpenMenu('youtube');
+    setActiveSection('library');
+    const id = window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>('.nv-sidebar .nv-subbtn[data-child="library"]')
+        ?.focus();
+    }, 180);
+    return () => window.clearTimeout(id);
+  }, [settings.menuLockEnabled]);
 
   /* ---------------- YouTube ---------------- */
   const openYoutube = useCallback(() => {
@@ -458,8 +537,10 @@ export default function App() {
         patch.preferredQuality = cmd.settingQuality;
       } else if (cmd.settingKey === 'downloadFormat' && cmd.settingDownloadFormat) {
         patch.downloadFormat = cmd.settingDownloadFormat;
+        patch.downloadMode = cmd.settingDownloadFormat === 'mp4' ? 'video' : 'audio';
       } else if (cmd.settingKey === 'downloadMode' && cmd.settingDownloadMode) {
         patch.downloadMode = cmd.settingDownloadMode;
+        patch.downloadFormat = cmd.settingDownloadMode === 'video' ? 'mp4' : 'm4a';
       } else if (cmd.settingKey && typeof cmd.settingBool === 'boolean') {
         const key = cmd.settingKey;
         (patch as Record<string, unknown>)[key] = cmd.settingBool;
@@ -635,6 +716,20 @@ export default function App() {
             case 'refresh_home':
               setActiveSection('home');
               return { label: 'Ana Sayfa' };
+            case 'set_quality': {
+              const q = cmd.quality ?? 'default';
+              updateSettings({ preferredQuality: q });
+              const label = qualityLabel(q);
+              return { label: `Kalite: ${label}`, reply: `Kalite ${label}` };
+            }
+            case 'download': {
+              if (!st.playerItem) return noMedia();
+              const format = cmd.downloadFormat ?? st.settings.downloadFormat;
+              const result = await downloadMedia(st.playerItem, format);
+              return result.ok
+                ? { label: `İndirme: ${format.toUpperCase()}`, reply: result.message }
+                : { label: '', reply: result.message };
+            }
             default:
               return { label: '', reply: 'Bu komut yok' };
           }
@@ -973,6 +1068,7 @@ export default function App() {
         activeSection={activeSection}
         settingsTab={settingsTab}
         openMenu={openMenu}
+        menuLockEnabled={settings.menuLockEnabled}
         activeUserName={activeUser.name}
         activeUserColor={activeUser.color}
         onOpenMenu={setOpenMenu}
@@ -1088,6 +1184,7 @@ export default function App() {
           key="player"
           ref={playerApiRef}
           item={playerItem}
+          qualityLabel={qualityLabel(settings.preferredQuality)}
           hasPrev={hasPrev}
           hasNext={hasNext}
           initialTime={savedPositionsRef.current[playerItem.id] ?? 0}

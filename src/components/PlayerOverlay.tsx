@@ -33,6 +33,7 @@ export interface PlayerHandle {
 
 interface PlayerOverlayProps {
   item: MediaItem;
+  qualityLabel?: string;
   hasPrev: boolean;
   hasNext: boolean;
   initialTime?: number;
@@ -44,7 +45,7 @@ interface PlayerOverlayProps {
 }
 
 export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(function PlayerOverlay(
-  { item, hasPrev, hasNext, initialTime = 0, onSavePosition, onClose, onNext, onPrev, onPickFiles },
+  { item, qualityLabel, hasPrev, hasNext, initialTime = 0, onSavePosition, onClose, onNext, onPrev, onPickFiles },
   ref
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -204,6 +205,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
             </div>
             <div className="nv-player-meta">
               {isAudio ? 'Ses' : 'Video'} · {item.format}
+              {!isAudio && qualityLabel ? ` · ${qualityLabel}` : ''}
               {item.demo ? ' · Örnek kart' : ''}
             </div>
           </div>

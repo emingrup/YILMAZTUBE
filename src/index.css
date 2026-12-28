@@ -920,6 +920,68 @@ button[data-tv-focusable="true"]:active {
   background: rgba(255, 214, 10, 0.12);
 }
 
+/* ---------- Option cards ---------- */
+.nv-opt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 18px 20px;
+}
+
+.nv-opt-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.nv-opt-status {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--nv-muted);
+  white-space: nowrap;
+}
+
+.nv-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nv-choice-row .nv-tab {
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.nv-opt-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--nv-stroke);
+  background: linear-gradient(160deg, #212123, #151516);
+}
+
+.nv-wake-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nv-wake-form .nv-input {
+  flex: 1 1 190px;
+  width: auto;
+  min-width: 150px;
+}
+
+.nv-assist-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* ---------- Assistant settings card ---------- */
 .nv-assist-card {
   display: flex;

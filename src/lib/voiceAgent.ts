@@ -1083,8 +1083,9 @@ function matchDeterministicCommand(
     };
   }
 
-  if (/\b(menu kilidi|sol menu|odak kilidi|gizli kategoriler)\b/.test(norm) && (wantsEnable || wantsDisable)) {
-    const unlockIntent = /\b(goster|serbest|kaldir|kilidini ac|kilidi kapat)\b/.test(norm);
+  if (/\b(menu kilid\w*|sol menu\w*|odak kilid\w*|gizli kategoriler\w*)\b/.test(norm) && (wantsEnable || wantsDisable)) {
+    const unlockIntent =
+      /\b(goster|serbest|kaldir|kilidini ac|kilidi ac|kilidini kapat|kilidi kapat)\b/.test(norm);
     const val = unlockIntent ? false : !wantsDisable;
     return {
       actionType: 'update_setting',

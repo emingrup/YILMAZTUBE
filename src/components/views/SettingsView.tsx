@@ -1,10 +1,14 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  BellRing,
+  Check,
+  Download,
   Globe,
+  Lock,
+  MessageCircleHeart,
   Mic,
   Monitor,
   MonitorPlay,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Volume2,
@@ -13,7 +17,8 @@ import type { PlayerSettings } from '../../lib/store';
 import { qualityLabel } from '../../lib/store';
 import type { SettingsTab } from '../../lib/nav';
 import { SETTINGS_TITLES } from '../../lib/nav';
-import type { VideoQuality, VoiceStyle } from '../../types';
+import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
+import type { DownloadFormat, VideoQuality, VoiceStyle } from '../../types';
 
 interface SettingsViewProps {
   settings: PlayerSettings;
@@ -60,11 +65,27 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle:
   );
 }
 
-const QUALITY_OPTIONS: VideoQuality[] = ['default', 'hd1080', 'hd720', 'large'];
-const VOICE_STYLES: Array<{ key: VoiceStyle; label: string }> = [
-  { key: 'turkce_kadin', label: 'Türkçe' },
-  { key: 'yabanci_narin', label: 'Narin' },
+const QUALITY_OPTIONS: Array<{ value: VideoQuality; label: string }> = [
+  { value: 'default', label: 'Otomatik' },
+  { value: 'hd1080', label: '1080p' },
+  { value: 'hd720', label: '720p' },
+  { value: 'large', label: '480p' },
+  { value: 'medium', label: '360p' },
 ];
+
+const DOWNLOAD_OPTIONS: Array<{ value: DownloadFormat; label: string }> = [
+  { value: 'mp4', label: 'Video (MP4)' },
+  { value: 'mp3', label: 'Ses (MP3)' },
+  { value: 'm4a', label: 'Ses (M4A)' },
+];
+
+const VOICE_STYLES: Array<{ key: VoiceStyle; label: string }> = [
+  { key: 'yabanci_narin', label: 'Yabancı Narin Kadın' },
+  { key: 'turkce_kadin', label: 'Türkçe Narin Kadın' },
+];
+
+const WAKE_WORD_PRESETS = ['Hey', 'Merhaba', 'Selam', 'Asistan', 'Nova'];
+
 const SPLASH_OPTIONS: Array<{ ms: number; label: string }> = [
   { ms: 0, label: 'Kapalı' },
   { ms: 1000, label: '1 sn' },
@@ -80,6 +101,34 @@ const TAB_ICONS: Record<SettingsTab, ReactNode> = {
 };
 
 export function SettingsView({ settings, activeTab, onSelectTab, onChange }: SettingsViewProps) {
+  const activeWakeWord = sanitizeWakeWord(settings.wakeWord);
+  const [wakeDraft, setWakeDraft] = useState(activeWakeWord);
+  const [wakeSavedNotice, setWakeSavedNotice] = useState(false);
+
+  useEffect(() => {
+    setWakeDraft(activeWakeWord);
+  }, [activeWakeWord]);
+
+  const applyWakeWord = (candidate: string) => {
+    const clean = sanitizeWakeWord(candidate);
+    setWakeDraft(clean);
+    onChange({ wakeWord: clean });
+    setWakeSavedNotice(true);
+    window.setTimeout(() => setWakeSavedNotice(false), 1600);
+  };
+
+  const handleSaveWakeWord = (e: FormEvent) => {
+    e.preventDefault();
+    applyWakeWord(wakeDraft);
+  };
+
+  const selectDownloadFormat = (format: DownloadFormat) => {
+    onChange({
+      downloadFormat: format,
+      downloadMode: format === 'mp4' ? 'video' : 'audio',
+    });
+  };
+
   return (
     <div className="nv-view">
       <div className="nv-tabs" role="tablist" aria-label="Ayarlar">
@@ -105,6 +154,24 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           <Row icon={<Globe size={17} />} title="Dil">
             <span className="nv-pill">Türkçe</span>
           </Row>
+
+          <section className="nv-card nv-opt-card" aria-label="Sol Menü Odak Kilidi">
+            <div className="nv-opt-head">
+              <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+                <Lock size={17} />
+              </span>
+              <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+                Sol Menü Odak Kilidi
+              </div>
+              <span className="nv-opt-status">{settings.menuLockEnabled ? 'Açık' : 'Kapalı'}</span>
+              <Switch
+                on={settings.menuLockEnabled}
+                label="Sol Menü Odak Kilidi"
+                onToggle={() => onChange({ menuLockEnabled: !settings.menuLockEnabled })}
+              />
+            </div>
+          </section>
+
           <Row icon={<Monitor size={17} />} title="Splash">
             {SPLASH_OPTIONS.map((opt) => (
               <button
@@ -124,6 +191,59 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
 
       {activeTab === 'player' ? (
         <div className="nv-stack">
+          <section className="nv-card nv-opt-card" aria-label="Varsayılan Video Kalitesi">
+            <div className="nv-opt-head">
+              <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+                <SlidersHorizontal size={17} />
+              </span>
+              <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+                Varsayılan Video Kalitesi
+              </div>
+              <span className="nv-opt-status">{qualityLabel(settings.preferredQuality)}</span>
+            </div>
+            <div className="nv-choice-row">
+              {QUALITY_OPTIONS.map((q) => (
+                <button
+                  key={q.value}
+                  type="button"
+                  data-tv-focusable="true"
+                  className={`nv-tab ${settings.preferredQuality === q.value ? 'active' : ''}`}
+                  onClick={() => onChange({ preferredQuality: q.value })}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="nv-card nv-opt-card" aria-label="İndirme Biçimi">
+            <div className="nv-opt-head">
+              <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+                <Download size={17} />
+              </span>
+              <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+                İndirme Biçimi
+              </div>
+              <span className="nv-opt-status">
+                {DOWNLOAD_OPTIONS.find((fmt) => fmt.value === settings.downloadFormat)?.label ??
+                  settings.downloadFormat.toUpperCase()}
+              </span>
+            </div>
+            <div className="nv-choice-row">
+              {DOWNLOAD_OPTIONS.map((fmt) => (
+                <button
+                  key={fmt.value}
+                  type="button"
+                  data-tv-focusable="true"
+                  className={`nv-tab ${settings.downloadFormat === fmt.value ? 'active' : ''}`}
+                  onClick={() => selectDownloadFormat(fmt.value)}
+                >
+                  {fmt.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
           <Row icon={<MonitorPlay size={17} />} title="Örnek medya">
             <Switch
               on={settings.showDemoItems}
@@ -152,20 +272,6 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
               onToggle={() => onChange({ nonStopEnabled: !settings.nonStopEnabled })}
             />
           </Row>
-          <Row icon={<MonitorPlay size={17} />} title="Kalite">
-            {QUALITY_OPTIONS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                data-tv-focusable="true"
-                className={`nv-tab ${settings.preferredQuality === q ? 'active' : ''}`}
-                style={{ padding: '8px 12px', fontSize: 12 }}
-                onClick={() => onChange({ preferredQuality: q })}
-              >
-                {qualityLabel(q)}
-              </button>
-            ))}
-          </Row>
         </div>
       ) : null}
 
@@ -180,46 +286,98 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
               <div className="nv-assist-meta">Türkçe</div>
             </div>
           </header>
-          <div className="nv-stack">
-            <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
-              <Switch
-                on={settings.speakReplies}
-                label="Sesli yanıt"
-                onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
-              />
-            </Row>
-            <Row icon={<BellRing size={17} />} title="Uyandırma">
+
+          <div className="nv-opt-block" aria-label="Asistan Seslenme Kelimesi">
+            <div className="nv-opt-head">
+              <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+                <Mic size={17} />
+              </span>
+              <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+                Asistan Seslenme Kelimesi
+              </div>
+              <span className="nv-opt-status">
+                {settings.wakeWordEnabled ? `Aktif: "${activeWakeWord}"` : 'Kapalı'}
+              </span>
               <Switch
                 on={settings.wakeWordEnabled}
                 label="Uyandırma"
                 onToggle={() => onChange({ wakeWordEnabled: !settings.wakeWordEnabled })}
               />
-            </Row>
-            <Row icon={<Mic size={17} />} title="Kelime">
+            </div>
+            <div className="nv-choice-row">
+              {WAKE_WORD_PRESETS.map((preset) => {
+                const isActive =
+                  activeWakeWord.toLocaleLowerCase('tr-TR') === preset.toLocaleLowerCase('tr-TR');
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    data-tv-focusable="true"
+                    className={`nv-tab ${isActive ? 'active' : ''}`}
+                    onClick={() => applyWakeWord(preset)}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+            <form className="nv-wake-form" onSubmit={handleSaveWakeWord}>
               <input
+                type="text"
                 data-tv-focusable="true"
                 className="nv-input"
-                style={{ width: 170 }}
-                value={settings.wakeWord}
+                value={wakeDraft}
                 maxLength={24}
-                disabled={!settings.wakeWordEnabled}
-                onChange={(e) => onChange({ wakeWord: e.target.value })}
-                aria-label="Uyandırma kelimesi"
+                onChange={(e) => setWakeDraft(e.target.value)}
+                placeholder="Seslenme kelimesi"
+                aria-label="Asistan seslenme kelimesi"
               />
-            </Row>
-            <Row icon={<Mic size={17} />} title="Ses">
+              <button type="submit" data-tv-focusable="true" className="nv-btn nv-btn-primary">
+                <Check size={15} /> {wakeSavedNotice ? 'Kaydedildi' : 'Kaydet'}
+              </button>
+              <button
+                type="button"
+                data-tv-focusable="true"
+                className="nv-btn"
+                title={`Varsayılan: ${DEFAULT_WAKE_WORD}`}
+                onClick={() => applyWakeWord(DEFAULT_WAKE_WORD)}
+              >
+                <RotateCcw size={15} /> Varsayılan
+              </button>
+            </form>
+          </div>
+
+          <div className="nv-opt-block" aria-label="Asistan Ses Sentezi Tarzı">
+            <div className="nv-opt-head">
+              <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+                <MessageCircleHeart size={17} />
+              </span>
+              <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+                Asistan Ses Sentezi Tarzı
+              </div>
+            </div>
+            <div className="nv-choice-row">
               {VOICE_STYLES.map((style) => (
                 <button
                   key={style.key}
                   type="button"
                   data-tv-focusable="true"
                   className={`nv-tab ${settings.voiceStyle === style.key ? 'active' : ''}`}
-                  style={{ padding: '8px 12px', fontSize: 12 }}
                   onClick={() => onChange({ voiceStyle: style.key })}
                 >
                   {style.label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="nv-assist-toggles">
+            <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
+              <Switch
+                on={settings.speakReplies}
+                label="Sesli yanıt"
+                onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
+              />
             </Row>
             <Row icon={<Sparkles size={17} />} title="Yazılı giriş">
               <Switch

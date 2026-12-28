@@ -19,6 +19,7 @@ interface SidebarProps {
   activeSection: SectionKey;
   settingsTab: SettingsTab;
   openMenu: OpenMenuKey;
+  menuLockEnabled: boolean;
   activeUserName: string;
   activeUserColor: string;
   onOpenMenu: (menu: OpenMenuKey) => void;
@@ -59,15 +60,19 @@ export function Sidebar({
   activeSection,
   settingsTab,
   openMenu,
+  menuLockEnabled,
   activeUserName,
   activeUserColor,
   onOpenMenu,
   onSelectYouTubeChild,
   onSelectSettingsChild,
 }: SidebarProps) {
-  const youtubeOpen = openMenu === 'youtube';
+  const youtubeOpen = menuLockEnabled || openMenu === 'youtube';
   const settingsOpen = openMenu === 'settings';
   const youtubeIsActive = activeSection !== 'settings';
+  const youtubeChildren = menuLockEnabled
+    ? YOUTUBE_CHILDREN.filter((child) => child.key === 'library')
+    : YOUTUBE_CHILDREN;
 
   return (
     <aside className="nv-sidebar" aria-label="Menü">
@@ -98,7 +103,7 @@ export function Sidebar({
           </button>
           <div className={`nv-submenu ${youtubeOpen ? 'open' : ''}`}>
             <div className="nv-submenu-inner">
-              {YOUTUBE_CHILDREN.map((child) => {
+              {youtubeChildren.map((child) => {
                 const Icon = child.icon;
                 const active = activeSection === child.key;
                 return (
@@ -106,6 +111,7 @@ export function Sidebar({
                     key={child.key}
                     type="button"
                     data-tv-focusable="true"
+                    data-child={child.key}
                     className={`nv-subbtn ${active ? 'active' : ''}`}
                     onClick={() => onSelectYouTubeChild(child.key as Exclude<SectionKey, 'settings'>)}
                   >
@@ -119,6 +125,7 @@ export function Sidebar({
         </div>
 
         {/* AYARLAR section card */}
+        {!menuLockEnabled ? (
         <div>
           <button
             type="button"
@@ -158,6 +165,7 @@ export function Sidebar({
             </div>
           </div>
         </div>
+        ) : null}
       </nav>
 
       <div className="nv-sidebar-footer">
