@@ -27,12 +27,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -136,25 +150,55 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            NovaPlayerScreen(
-                onWebViewReady = { view ->
-                    webView = view
-                    view.addJavascriptInterface(NativeVoiceBridge(), "NovaNativeVoice")
-                    view.addJavascriptInterface(NativeBridge(), "NovaNative")
-                    view.requestFocus()
-                },
-                onPageReady = {
-                    pageReady = true
-                    if (pendingRemoteVoiceTrigger) {
-                        pendingRemoteVoiceTrigger = false
-                        triggerRemoteVoiceInApp()
-                    }
-                },
-                onAttachContainer = { container -> fullscreenContainer = container },
-                onShowCustomView = ::showCustomFullscreenView,
-                onHideCustomView = ::hideCustomFullscreenView,
-                onPermissionRequest = ::handleWebPermissionRequest
-            )
+            var pageLoaded by remember { mutableStateOf(false) }
+            var minSplashElapsed by remember { mutableStateOf(false) }
+            var splashTimedOut by remember { mutableStateOf(false) }
+
+            // Dikey splash ekranı en az 1.4 saniye görünür; sayfa yüklendiğinde yumuşakça kapanır.
+            LaunchedEffect(Unit) {
+                delay(1400L)
+                minSplashElapsed = true
+            }
+            LaunchedEffect(Unit) {
+                delay(7000L)
+                splashTimedOut = true
+            }
+
+            val splashVisible = !(minSplashElapsed && (pageLoaded || splashTimedOut))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ComposeColor(0xFF07080C))
+            ) {
+                NovaPlayerScreen(
+                    onWebViewReady = { view ->
+                        webView = view
+                        view.addJavascriptInterface(NativeVoiceBridge(), "NovaNativeVoice")
+                        view.addJavascriptInterface(NativeBridge(), "NovaNative")
+                        view.requestFocus()
+                    },
+                    onPageReady = {
+                        pageLoaded = true
+                        pageReady = true
+                        if (pendingRemoteVoiceTrigger) {
+                            pendingRemoteVoiceTrigger = false
+                            triggerRemoteVoiceInApp()
+                        }
+                    },
+                    onAttachContainer = { container -> fullscreenContainer = container },
+                    onShowCustomView = ::showCustomFullscreenView,
+                    onHideCustomView = ::hideCustomFullscreenView,
+                    onPermissionRequest = ::handleWebPermissionRequest
+                )
+
+                AnimatedVisibility(
+                    visible = splashVisible,
+                    exit = fadeOut(animationSpec = tween(durationMillis = 420))
+                ) {
+                    SplashScreenImage()
+                }
+            }
         }
     }
 
@@ -527,6 +571,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun SplashScreenImage() {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ComposeColor(0xFF07080C))
+    ) {
+        val isPortrait = maxHeight >= maxWidth
+        Image(
+            painter = painterResource(id = R.drawable.splash_screen),
+            contentDescription = null,
+            contentScale = if (isPortrait) ContentScale.Crop else ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun NovaPlayerScreen(
@@ -581,8 +642,8 @@ private fun NovaPlayerScreen(
                             val host = uri.host?.lowercase() ?: ""
                             val intent = if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
                                 val ytLaunch = runCatching {
-                                    packageManager.getLaunchIntentForPackage("com.google.android.youtube.tv")
-                                        ?: packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                                    context.packageManager.getLaunchIntentForPackage("com.google.android.youtube.tv")
+                                        ?: context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
                                 }.getOrNull()
                                 (ytLaunch ?: Intent(Intent.ACTION_VIEW, uri)).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
