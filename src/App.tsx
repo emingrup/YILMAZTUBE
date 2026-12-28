@@ -15,6 +15,7 @@ import {
   registerOverlayBackHandler,
   registerRemoteVoiceTrigger,
   setNativeOverlayOpen,
+  setNativeSplashDuration,
 } from './lib/nativeVoiceBridge';
 import { isRemoteMicrophoneEvent, moveSpatialFocus, type NavDirection } from './lib/tvSpatialNav';
 import {
@@ -28,7 +29,7 @@ import {
 } from './lib/store';
 import type { HistoryEntry, MediaItem, PlayerSettings, UserProfile } from './lib/store';
 import type { SectionKey, SettingsTab, OpenMenuKey } from './lib/nav';
-import { SECTION_DESCRIPTIONS, SECTION_TITLES, SETTINGS_TITLES } from './lib/nav';
+import { SECTION_TITLES, SETTINGS_TITLES } from './lib/nav';
 import { Sidebar } from './components/Sidebar';
 import { PlayerOverlay, type PlayerHandle } from './components/PlayerOverlay';
 import { AssistantPanel } from './components/AssistantPanel';
@@ -103,7 +104,7 @@ export default function App() {
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Merhaba, ben Nova Asistan. Ücretsiz ve yerel çalışırım. "YouTube aç", "Kitaplığı aç", "Geçmişi göster", "Ayarları aç" gibi komutlar verebilirsiniz. Bitirmek için "tamam" deyin.',
+      text: 'Merhaba. Komut yazın ya da mikrofon tuşuna basın.',
     },
   ]);
 
@@ -169,17 +170,21 @@ export default function App() {
     [setSettings]
   );
 
+  useEffect(() => {
+    setNativeSplashDuration(settings.splashDurationMs);
+  }, [settings.splashDurationMs]);
+
   /* ---------------- YouTube ---------------- */
   const openYoutube = useCallback(() => {
     if (openNativeYoutube()) {
-      notify('YouTube TV Box üzerinde açılıyor...');
+      notify('YouTube açılıyor');
       return;
     }
     try {
       window.open('https://www.youtube.com/tv', '_blank', 'noopener,noreferrer');
-      notify('YouTube açılıyor...');
+      notify('YouTube açılıyor');
     } catch {
-      notify('YouTube açılamadı. Tarayıcı açılır pencerelere izin verin.');
+      notify('YouTube açılamadı');
     }
   }, [notify]);
 
@@ -189,7 +194,7 @@ export default function App() {
     } catch {
       // Ignore popup errors
     }
-    notify('YouTube Web TV açılıyor...');
+    notify('YouTube Web açılıyor');
   }, [notify]);
 
   /* ---------------- Player ---------------- */
@@ -293,7 +298,6 @@ export default function App() {
           kind: isAudio ? 'audio' : 'video',
           format: `${ext} · ${sizeMb >= 1024 ? `${(sizeMb / 1024).toFixed(1)} GB` : `${sizeMb.toFixed(1)} MB`}`,
           duration: '—',
-          description: 'Cihazdan açılan yerel medya',
           accent: pickAccent(file.name),
           addedAt: new Date().toISOString(),
         };
@@ -301,7 +305,7 @@ export default function App() {
         created.push({ ...meta, url });
       });
       setLibrary((prev) => [...metas, ...prev]);
-      notify(`${metas.length} medya kitaplığa eklendi.`);
+      notify(`${metas.length} medya eklendi`);
       openItem(created[0]);
     },
     [notify, openItem, setLibrary]
@@ -311,10 +315,10 @@ export default function App() {
     (item: MediaItem) => {
       setFavorites((prev) => {
         if (prev.includes(item.id)) {
-          notify(`"${item.title}" sık kullanılanlardan çıkarıldı.`);
+          notify('Favoriden çıkarıldı');
           return prev.filter((id) => id !== item.id);
         }
-        notify(`"${item.title}" sık kullanılanlara eklendi.`);
+        notify('Favoriye eklendi');
         return [...prev, item.id];
       });
     },
@@ -355,7 +359,7 @@ export default function App() {
           signedInAt: new Date().toISOString(),
         },
       ]);
-      notify(`"${clean}" kullanıcısı eklendi.`);
+      notify('Kullanıcı eklendi');
     },
     [notify, setUsers]
   );
@@ -370,7 +374,7 @@ export default function App() {
         }
         return next;
       });
-      notify('Kullanıcı silindi.');
+      notify('Kullanıcı silindi');
     },
     [activeUser.id, notify, setActiveUserId, setUsers]
   );
@@ -379,7 +383,7 @@ export default function App() {
     (id: string) => {
       setActiveUserId(id);
       const user = users.find((u) => u.id === id);
-      notify(user ? `Aktif kullanıcı: ${user.name}` : 'Kullanıcı seçildi.');
+      notify(user ? `Kullanıcı: ${user.name}` : 'Kullanıcı seçildi');
     },
     [notify, setActiveUserId, users]
   );
@@ -504,24 +508,20 @@ export default function App() {
             default:
               return {
                 label: '',
-                reply:
-                  'Bu bölüm yeni çoklu medya oynatıcı iskeletinde henüz yok. Kitaplık, Geçmiş, Sık Kullanılanlar, Kullanıcılar, Ayarlar veya YouTube bölümlerini kullanabilirsiniz.',
+                reply: 'Bu bölüm yok',
               };
           }
         }
 
         case 'search': {
           const q = (cmd.query || '').trim();
-          if (!q) return { label: 'Kitaplık', reply: 'Aramak için bir kelime söyleyin.' };
+          if (!q) return { label: 'Kitaplık', reply: 'Ne aramalıyım?' };
           setLibraryQuery(q);
           setActiveSection('library');
           const count = st.allItems.filter((item) => normalizeTr(item.title).includes(normalizeTr(q))).length;
           return {
             label: `Arama: ${q}`,
-            reply:
-              count > 0
-                ? `Kitaplıkta "${q}" için ${count} sonuç bulundu.`
-                : `Kitaplıkta "${q}" için medya bulunamadı.`,
+            reply: count > 0 ? `${count} sonuç: ${q}` : `Sonuç yok: ${q}`,
           };
         }
 
@@ -532,13 +532,11 @@ export default function App() {
             : undefined;
           if (match) {
             openItem(match);
-            return { label: `Oynat: ${match.title}`, reply: `"${match.title}" oynatıcıda açılıyor. İyi seyirler!` };
+            return { label: `Oynat: ${match.title}`, reply: `"${match.title}" açılıyor` };
           }
           return {
             label: '',
-            reply: q
-              ? `Kitaplığınızda "${q}" bulunamadı. Cihazınızdan medya açıp tekrar deneyebilirsiniz.`
-              : 'Hangi medyayı açmamı istersiniz?',
+            reply: q ? `Bulunamadı: ${q}` : 'Ne açayım?',
           };
         }
 
@@ -550,20 +548,17 @@ export default function App() {
             openItem(item);
             return { label: `Oynat: ${item.title}`, reply: `"${item.title}" açılıyor.` };
           }
-          return { label: '', reply: 'Bu sırada bir medya bulunamadı.' };
+          return { label: '', reply: 'Medya yok' };
         }
 
         case 'play_url':
-          return {
-            label: '',
-            reply: 'Bağlantıdan oynatma bu iskelette yok. Cihazınızdan medya dosyası açabilirsiniz.',
-          };
+          return { label: '', reply: 'Bağlantı oynatma yok' };
 
         case 'player_control': {
           const api = playerApiRef.current;
           const noMedia = (): { label: string; reply: string } => ({
             label: '',
-            reply: 'Önce kitaplıktan bir medya açın.',
+            reply: 'Önce medya aç',
           });
           switch (cmd.playerCommand) {
             case 'play':
@@ -641,45 +636,36 @@ export default function App() {
               setActiveSection('home');
               return { label: 'Ana Sayfa' };
             default:
-              return { label: '', reply: 'Bu oynatıcı komutu bu iskelette henüz yok.' };
+              return { label: '', reply: 'Bu komut yok' };
           }
         }
 
         case 'toggle_dock':
-          return { label: '', reply: 'Kumanda çubuğu oynatıcı açıkken kullanılabilir.' };
+          return { label: '', reply: 'Oynatıcıda kullanılır' };
 
         case 'account': {
           setActiveSection('users');
-          return {
-            label: 'Kullanıcılar',
-            reply:
-              cmd.accountAction === 'logout'
-                ? 'Kullanıcılar bölümü açıldı. Bu iskelette oturum kapatmak yerine profil seçilir.'
-                : 'Kullanıcılar bölümü açılıyor.',
-          };
+          return { label: 'Kullanıcılar', reply: 'Kullanıcılar açıldı' };
         }
 
         case 'update_setting': {
           const patch = applySettingCommand(cmd);
           if (Object.keys(patch).length === 0) {
-            return { label: '', reply: 'Bu ayar bu sürümde bulunamadı.' };
+            return { label: '', reply: 'Ayar yok' };
           }
           updateSettings(patch);
           return { label: 'Ayar güncellendi' };
         }
 
         case 'library_folder':
-          return { label: '', reply: 'Klasör yönetimi bu iskelette henüz yok.' };
+          return { label: '', reply: 'Klasör yok' };
 
         case 'music_listen':
-          return {
-            label: '',
-            reply: 'Şarkı tanıma bu iskelette yok; kumanda mikrofonuyla komut verebilirsiniz.',
-          };
+          return { label: '', reply: 'Şarkı tanıma yok' };
 
         case 'repo_search':
         case 'repo_add':
-          return { label: '', reply: 'Repo desteği bu iskelette henüz yok.' };
+          return { label: '', reply: 'Repo yok' };
 
         case 'answer_only':
         default:
@@ -826,14 +812,14 @@ export default function App() {
 
   /* ---------------- Wake word ---------------- */
   const activeWakeWord = sanitizeWakeWord(settings.wakeWord);
-  const { status: wakeWordStatus } = useWakeWord({
+  useWakeWord({
     enabled: settings.wakeWordEnabled,
     wakeWord: activeWakeWord,
     paused: assistantOpen || isAssistantSpeaking,
     onWakeOnly: () => {
       openVoiceAssistant(false);
       speakAssistantReply(
-        'Buyurun, sizi dinliyorum. Komutunuzu söyleyin; bitirmek için tamam deyin.',
+        'Buyurun, dinliyorum. Bitirmek için tamam deyin.',
         () => {
           followUpTimerRef.current = window.setTimeout(() => {
             followUpTimerRef.current = null;
@@ -851,17 +837,6 @@ export default function App() {
       void handleVoiceUtterance(commandText, [commandText], 'voice');
     },
   });
-
-  const wakeWordStatusLabel =
-    wakeWordStatus === 'off'
-      ? 'Uyandırma kelimesi kapalı'
-      : wakeWordStatus === 'waiting_gesture'
-        ? 'Etkileşim bekleniyor (bir tuşa basın)'
-        : wakeWordStatus === 'listening'
-          ? `Dinleniyor: "${activeWakeWord}"`
-          : wakeWordStatus === 'denied'
-            ? 'Mikrofon izni verilmedi'
-            : 'Bu tarayıcıda desteklenmiyor';
 
   /* ---------------- Remote mic trigger (Android bridge) ---------------- */
   useEffect(() => {
@@ -998,7 +973,6 @@ export default function App() {
         activeSection={activeSection}
         settingsTab={settingsTab}
         openMenu={openMenu}
-        wakeWordLabel={settings.wakeWordEnabled && wakeWordStatus === 'listening' ? activeWakeWord : null}
         activeUserName={activeUser.name}
         activeUserColor={activeUser.color}
         onOpenMenu={setOpenMenu}
@@ -1011,11 +985,6 @@ export default function App() {
           <div style={{ minWidth: 0 }}>
             <div className="nv-breadcrumb">{breadcrumb}</div>
             <h1 className="nv-page-title">{pageTitle}</h1>
-            <p className="nv-sub" style={{ marginTop: 7 }}>
-              {activeSection === 'settings'
-                ? SETTINGS_TITLES[settingsTab] + ' ayarları cihazda saklanır.'
-                : SECTION_DESCRIPTIONS[activeSection]}
-            </p>
           </div>
           <div className="nv-header-right">
             <span className="nv-pill" aria-label={`Saat ${clock}`}>
@@ -1044,7 +1013,6 @@ export default function App() {
         <div className="nv-scroll" data-tv-scope="content">
           {activeSection === 'home' ? (
             <HomeView
-              activeUserName={activeUser.name}
               stats={{
                 libraryCount: allItems.length,
                 favoritesCount: favoriteCount,
@@ -1079,7 +1047,7 @@ export default function App() {
               onRemove={(id) => setHistory((prev) => prev.filter((entry) => entry.id !== id))}
               onClear={() => {
                 setHistory([]);
-                notify('Geçmiş temizlendi.');
+                notify('Geçmiş temizlendi');
               }}
             />
           ) : null}
@@ -1108,10 +1076,8 @@ export default function App() {
             <SettingsView
               settings={settings}
               activeTab={settingsTab}
-              wakeWordStatus={wakeWordStatusLabel}
               onSelectTab={setSettingsTab}
               onChange={updateSettings}
-              onOpenAssistant={() => openVoiceAssistant(false)}
             />
           ) : null}
         </div>
@@ -1142,7 +1108,6 @@ export default function App() {
         processing={assistantProcessing}
         speakReplies={settings.speakReplies}
         showTextInput={settings.assistantWindowEnabled}
-        wakeWord={activeWakeWord}
         onToggleSpeakReplies={() => updateSettings({ speakReplies: !settings.speakReplies })}
         onSubmitUtterance={(utterance, alternatives, source) => {
           void handleVoiceUtterance(utterance, alternatives, source);

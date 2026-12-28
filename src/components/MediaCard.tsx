@@ -27,11 +27,7 @@ export function MediaCard({ item, favorite, onPlay, onToggleFavorite }: MediaCar
         <div className="nv-media-title" title={item.title}>
           {item.title}
         </div>
-        <div className="nv-media-meta">
-          {item.format}
-          {item.description ? ' · ' : ''}
-        </div>
-        <p className="nv-media-desc">{item.description || 'Yerel medya dosyası'}</p>
+        <div className="nv-media-meta">{item.format}</div>
         <div className="nv-media-actions">
           <button
             type="button"
@@ -45,9 +41,9 @@ export function MediaCard({ item, favorite, onPlay, onToggleFavorite }: MediaCar
             type="button"
             data-tv-focusable="true"
             className={`nv-btn nv-btn-ghost nv-btn-sm nv-icon-btn ${favorite ? 'on' : ''}`}
-            aria-label={favorite ? `${item.title} sık kullanılanlardan çıkar` : `${item.title} sık kullanılanlara ekle`}
+            aria-label={favorite ? `${item.title} favoriden çıkar` : `${item.title} favoriye ekle`}
             aria-pressed={favorite}
-            title={favorite ? 'Sık kullanılanlardan çıkar' : 'Sık kullanılanlara ekle'}
+            title={favorite ? 'Favoriden çıkar' : 'Favoriye ekle'}
             onClick={() => onToggleFavorite(item)}
           >
             <Star size={16} fill={favorite ? 'currentColor' : 'none'} />

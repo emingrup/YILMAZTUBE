@@ -14,6 +14,8 @@ interface NovaNativeVoiceBridge {
 interface NovaNativeBridge {
   openYoutube(): boolean;
   setOverlayOpen(open: boolean): void;
+  setSplashDuration(ms: number): void;
+  getSplashDuration(): number;
 }
 
 type BridgeWindow = Window & {
@@ -88,6 +90,27 @@ export function openNativeYoutube(): boolean {
     return Boolean(win.NovaNative.openYoutube());
   } catch {
     return false;
+  }
+}
+
+export function setNativeSplashDuration(ms: number): void {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return;
+  try {
+    win.NovaNative.setSplashDuration(ms);
+  } catch {
+    // Ignore bridge errors
+  }
+}
+
+export function getNativeSplashDuration(): number | null {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return null;
+  try {
+    const value = win.NovaNative.getSplashDuration();
+    return typeof value === 'number' ? value : null;
+  } catch {
+    return null;
   }
 }
 

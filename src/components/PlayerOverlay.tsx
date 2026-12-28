@@ -87,7 +87,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
     const el = mediaRef.current;
     if (el) {
       if (el.paused) {
-        void el.play().catch(() => setMediaError('Medya başlatılamadı. Dosya biçimini kontrol edin.'));
+        void el.play().catch(() => setMediaError('Oynatılamadı'));
       } else {
         el.pause();
       }
@@ -99,7 +99,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
   const play = useCallback(() => {
     const el = mediaRef.current;
     if (el) {
-      void el.play().catch(() => setMediaError('Medya başlatılamadı.'));
+      void el.play().catch(() => setMediaError('Oynatılamadı'));
     } else {
       setPlaying(true);
     }
@@ -215,7 +215,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
             className="nv-btn nv-btn-sm"
             onClick={() => fileInputRef.current?.click()}
           >
-            <FilePlus2 size={15} /> Başka Medya Aç
+            <FilePlus2 size={15} /> Medya Aç
           </button>
           <button
             type="button"
@@ -265,7 +265,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
               setPlaying(false);
               if (hasNext) onNext();
             }}
-            onError={() => setMediaError('Bu dosya tarayıcıda oynatılamıyor. Desteklenen bir MP4/WebM seçin.')}
+            onError={() => setMediaError('Oynatılamadı')}
           />
         ) : hasMedia && isAudio ? (
           <>
@@ -283,7 +283,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
                 setPlaying(false);
                 if (hasNext) onNext();
               }}
-              onError={() => setMediaError('Bu ses dosyası oynatılamıyor.')}
+              onError={() => setMediaError('Oynatılamadı')}
             />
             <div className="nv-demo-stage">
               <span className="nv-demo-disc" aria-hidden="true">
@@ -297,7 +297,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
                 <span />
                 <span />
               </div>
-              <p className="nv-demo-text">{playing ? 'Ses oynatılıyor...' : 'Oynatmak için Oynat düğmesine basın.'}</p>
+              <p className="nv-demo-text">{playing ? 'Oynatılıyor' : 'Hazır'}</p>
             </div>
           </>
         ) : (
@@ -313,17 +313,14 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
               <span />
               <span />
             </div>
-            <p className="nv-demo-text">
-              {mediaError ||
-                'Bu bir örnek medya kartıdır; gerçek oynatma için cihazınızdan bir video veya ses dosyası açın.'}
-            </p>
+            <p className="nv-demo-text">{mediaError || 'Örnek medya'}</p>
             <button
               type="button"
               data-tv-focusable="true"
               className="nv-btn nv-btn-primary"
               onClick={() => fileInputRef.current?.click()}
             >
-              <FilePlus2 size={16} /> Cihazdan Medya Aç
+              <FilePlus2 size={16} /> Medya Aç
             </button>
           </div>
         )}
@@ -336,7 +333,7 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
               className="nv-btn nv-btn-primary"
               onClick={() => fileInputRef.current?.click()}
             >
-              <FilePlus2 size={16} /> Başka Dosya Seç
+              <FilePlus2 size={16} /> Medya Aç
             </button>
           </div>
         ) : null}

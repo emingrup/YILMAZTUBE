@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import {
   BellRing,
-  Info,
   Mic,
   Monitor,
   MonitorPlay,
@@ -18,45 +17,35 @@ import type { VideoQuality, VoiceStyle } from '../../types';
 interface SettingsViewProps {
   settings: PlayerSettings;
   activeTab: SettingsTab;
-  wakeWordStatus: string | null;
   onSelectTab: (tab: SettingsTab) => void;
   onChange: (patch: Partial<PlayerSettings>) => void;
-  onOpenAssistant: () => void;
 }
 
 interface RowProps {
   icon: ReactNode;
   title: string;
-  desc: string;
   children?: ReactNode;
 }
 
-function Row({ icon, title, desc, children }: RowProps) {
+function Row({ icon, title, children }: RowProps) {
   return (
     <div className="nv-setting-row">
       <div style={{ display: 'flex', gap: 13, alignItems: 'center', minWidth: 0 }}>
         <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
           {icon}
         </span>
-        <div style={{ minWidth: 0 }}>
-          <div className="nv-setting-title">{title}</div>
-          <div className="nv-setting-desc">{desc}</div>
-        </div>
+        <div className="nv-setting-title">{title}</div>
       </div>
-      {children ? <div className="nv-row" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>{children}</div> : null}
+      {children ? (
+        <div className="nv-row" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function Switch({
-  on,
-  label,
-  onToggle,
-}: {
-  on: boolean;
-  label: string;
-  onToggle: () => void;
-}) {
+function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
   return (
     <button
       type="button"
@@ -72,8 +61,15 @@ function Switch({
 
 const QUALITY_OPTIONS: VideoQuality[] = ['default', 'hd1080', 'hd720', 'large'];
 const VOICE_STYLES: Array<{ key: VoiceStyle; label: string }> = [
-  { key: 'turkce_kadin', label: 'Türkçe kadın sesi' },
-  { key: 'yabanci_narin', label: 'Yabancı narin kadın sesi' },
+  { key: 'turkce_kadin', label: 'Türkçe' },
+  { key: 'yabanci_narin', label: 'Narin' },
+];
+const SPLASH_OPTIONS: Array<{ ms: number; label: string }> = [
+  { ms: 0, label: 'Kapalı' },
+  { ms: 1000, label: '1 sn' },
+  { ms: 2000, label: '2 sn' },
+  { ms: 3000, label: '3 sn' },
+  { ms: 5000, label: '5 sn' },
 ];
 
 const TAB_ICONS: Record<SettingsTab, ReactNode> = {
@@ -82,24 +78,10 @@ const TAB_ICONS: Record<SettingsTab, ReactNode> = {
   assistant: <Sparkles size={15} />,
 };
 
-export function SettingsView({
-  settings,
-  activeTab,
-  wakeWordStatus,
-  onSelectTab,
-  onChange,
-  onOpenAssistant,
-}: SettingsViewProps) {
+export function SettingsView({ settings, activeTab, onSelectTab, onChange }: SettingsViewProps) {
   return (
     <div className="nv-view">
-      <div className="nv-section-head">
-        <div>
-          <h3 className="nv-h2">Ayarlar</h3>
-          <p className="nv-sub">Tercihler cihazda saklanır; asistana sözlü olarak da değiştirebilirsiniz.</p>
-        </div>
-      </div>
-
-      <div className="nv-tabs" role="tablist" aria-label="Ayar bölümleri">
+      <div className="nv-tabs" role="tablist" aria-label="Ayarlar">
         {(Object.keys(SETTINGS_TITLES) as SettingsTab[]).map((tab) => (
           <button
             key={tab}
@@ -119,37 +101,25 @@ export function SettingsView({
 
       {activeTab === 'general' ? (
         <div className="nv-stack">
-          <Row
-            icon={<Volume2 size={17} />}
-            title="Sesli yanıtlar"
-            desc="Asistan yanıtlarını sesli olarak okur. Kapatmak için asistana “sesli yanıtı kapat” diyebilirsiniz."
-          >
+          <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
             <Switch
               on={settings.speakReplies}
-              label="Sesli yanıtlar"
+              label="Sesli yanıt"
               onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
             />
           </Row>
-          <Row
-            icon={<BellRing size={17} />}
-            title="Uyandırma kelimesi"
-            desc={`“${settings.wakeWord}” dediğinizde asistan dinlemeye başlar. Tarayıcı ses tanıması gerektirir.`}
-          >
+          <Row icon={<BellRing size={17} />} title="Uyandırma">
             <Switch
               on={settings.wakeWordEnabled}
-              label="Uyandırma kelimesi"
+              label="Uyandırma"
               onToggle={() => onChange({ wakeWordEnabled: !settings.wakeWordEnabled })}
             />
           </Row>
-          <Row
-            icon={<Mic size={17} />}
-            title="Uyandırma kelimesi metni"
-            desc="Asistana seslenmek için kullanacağınız kelime (en fazla 24 karakter)."
-          >
+          <Row icon={<Mic size={17} />} title="Kelime">
             <input
               data-tv-focusable="true"
               className="nv-input"
-              style={{ width: 190 }}
+              style={{ width: 170 }}
               value={settings.wakeWord}
               maxLength={24}
               disabled={!settings.wakeWordEnabled}
@@ -157,73 +127,54 @@ export function SettingsView({
               aria-label="Uyandırma kelimesi"
             />
           </Row>
-          <div className="nv-note">
-            <Info size={17} style={{ flex: '0 0 17px', marginTop: 1 }} />
-            <div>
-              Durum: {wakeWordStatus || (settings.wakeWordEnabled ? 'Uyandırma kelimesi dinleniyor' : 'Uyandırma kelimesi kapalı')}.
-              Kumanda mikrofon tuşu her zaman doğrudan Nova Asistan panelini açar ve uygulamaya kilitler.
-            </div>
-          </div>
-          <div className="nv-note">
-            <Monitor size={17} style={{ flex: '0 0 17px', marginTop: 1 }} />
-            <div>
-              Arayüz: macOS Metal siyah · TV Box D-pad uyumlu · geçişler iOS yaylanma eğrisiyle çalışır.
-            </div>
-          </div>
+          <Row icon={<Monitor size={17} />} title="Splash">
+            {SPLASH_OPTIONS.map((opt) => (
+              <button
+                key={opt.ms}
+                type="button"
+                data-tv-focusable="true"
+                className={`nv-tab ${settings.splashDurationMs === opt.ms ? 'active' : ''}`}
+                style={{ padding: '8px 12px', fontSize: 12 }}
+                onClick={() => onChange({ splashDurationMs: opt.ms })}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </Row>
         </div>
       ) : null}
 
       {activeTab === 'player' ? (
         <div className="nv-stack">
-          <Row
-            icon={<MonitorPlay size={17} />}
-            title="Örnek medya kartları"
-            desc="Kitaplıkta hazır gelen tanıtım kartlarını gösterir. Gerçek oynatma için cihazdan dosya açın."
-          >
+          <Row icon={<MonitorPlay size={17} />} title="Örnek medya">
             <Switch
               on={settings.showDemoItems}
-              label="Örnek medya kartları"
+              label="Örnek medya"
               onToggle={() => onChange({ showDemoItems: !settings.showDemoItems })}
             />
           </Row>
-          <Row
-            icon={<Monitor size={17} />}
-            title="TV otomatik tam ekran"
-            desc="TV Box'ta uygulama açıldığında sistem çubuklarını gizler ve tam ekranda çalışır."
-          >
+          <Row icon={<Monitor size={17} />} title="Tam ekran">
             <Switch
               on={settings.tvAutoFullscreenEnabled}
-              label="TV otomatik tam ekran"
+              label="Tam ekran"
               onToggle={() => onChange({ tvAutoFullscreenEnabled: !settings.tvAutoFullscreenEnabled })}
             />
           </Row>
-          <Row
-            icon={<SlidersHorizontal size={17} />}
-            title="Kaldığınız yerden devam et"
-            desc="Bir medyayı yeniden açtığınızda kaldığınız süreden devam etmeyi dener."
-          >
+          <Row icon={<SlidersHorizontal size={17} />} title="Devam et">
             <Switch
               on={settings.resumePlayback}
-              label="Kaldığınız yerden devam et"
+              label="Devam et"
               onToggle={() => onChange({ resumePlayback: !settings.resumePlayback })}
             />
           </Row>
-          <Row
-            icon={<Sparkles size={17} />}
-            title="Sonraki içeriğe otomatik geç"
-            desc="Oynatma bittiğinde listedeki sonraki medyayı açar."
-          >
+          <Row icon={<Sparkles size={17} />} title="Otomatik geç">
             <Switch
               on={settings.nonStopEnabled}
-              label="Sonraki içeriğe otomatik geç"
+              label="Otomatik geç"
               onToggle={() => onChange({ nonStopEnabled: !settings.nonStopEnabled })}
             />
           </Row>
-          <Row
-            icon={<MonitorPlay size={17} />}
-            title="Tercih edilen kalite"
-            desc="Medya açılırken önerilecek varsayılan kalite etiketi."
-          >
+          <Row icon={<MonitorPlay size={17} />} title="Kalite">
             {QUALITY_OPTIONS.map((q) => (
               <button
                 key={q}
@@ -242,22 +193,14 @@ export function SettingsView({
 
       {activeTab === 'assistant' ? (
         <div className="nv-stack">
-          <Row
-            icon={<Volume2 size={17} />}
-            title="Sesli yanıtlar"
-            desc="Asistan yanıtlarını okur. Yazılı yanıtlar her zaman panelde görünür."
-          >
+          <Row icon={<Volume2 size={17} />} title="Sesli yanıt">
             <Switch
               on={settings.speakReplies}
-              label="Sesli yanıtlar"
+              label="Sesli yanıt"
               onToggle={() => onChange({ speakReplies: !settings.speakReplies })}
             />
           </Row>
-          <Row
-            icon={<Mic size={17} />}
-            title="Asistan ses stili"
-            desc="Türkçe kadın sesi ya da narin yabancı kadın sesi kullanılır."
-          >
+          <Row icon={<Mic size={17} />} title="Ses">
             {VOICE_STYLES.map((style) => (
               <button
                 key={style.key}
@@ -271,52 +214,13 @@ export function SettingsView({
               </button>
             ))}
           </Row>
-          <Row
-            icon={<Sparkles size={17} />}
-            title="Yazılı sohbet penceresi"
-            desc="Asistan panelinde yazı girişi ve hızlı komut butonlarını gösterir."
-          >
+          <Row icon={<Sparkles size={17} />} title="Yazılı giriş">
             <Switch
               on={settings.assistantWindowEnabled}
-              label="Yazılı sohbet penceresi"
+              label="Yazılı giriş"
               onToggle={() => onChange({ assistantWindowEnabled: !settings.assistantWindowEnabled })}
             />
           </Row>
-          <div className="nv-card" style={{ padding: 20 }}>
-            <div className="nv-quick-top" style={{ marginBottom: 10 }}>
-              <span className="nv-stat-ico" aria-hidden="true">
-                <Sparkles size={19} />
-              </span>
-              <div>
-                <div className="nv-quick-title">Ücretsiz yerel asistan</div>
-                <div className="nv-quick-sub">API anahtarı yok · internet gerektirmez · örnek komutlar</div>
-              </div>
-            </div>
-            <div className="nv-row" style={{ gap: 8, marginBottom: 14 }}>
-              {[
-                'YouTube aç',
-                'Kitaplığı aç',
-                'Geçmişi göster',
-                'Sık kullanılanları göster',
-                'Kullanıcılar',
-                'Ayarları aç',
-                'Sesli yanıtı kapat',
-                'Tamam',
-              ].map((example) => (
-                <span key={example} className="nv-chip">
-                  {example}
-                </span>
-              ))}
-            </div>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              className="nv-btn nv-btn-primary"
-              onClick={onOpenAssistant}
-            >
-              <Sparkles size={16} /> Asistanı Aç
-            </button>
-          </div>
         </div>
       ) : null}
     </div>

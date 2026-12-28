@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.NovaTVPlayer" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#07080C</item>
-        <item name="android:statusBarColor">#07080C</item>
-        <item name="android:navigationBarColor">#07080C</item>
+        <item name="android:windowBackground">#0B0E15</item>
+        <item name="android:statusBarColor">#0B0E15</item>
+        <item name="android:navigationBarColor">#0B0E15</item>
         <item name="android:windowFullscreen">false</item>
-        <item name="android:windowSplashScreenBackground">#07080C</item>
+        <item name="android:windowSplashScreenBackground">#0B0E15</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
     </style>
 </resources>

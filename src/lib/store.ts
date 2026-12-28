@@ -7,7 +7,6 @@ export interface MediaItem {
   kind: 'video' | 'audio';
   format: string;
   duration: string;
-  description?: string;
   demo?: boolean;
   accent: string;
   addedAt: string;
@@ -19,6 +18,7 @@ export interface PlayerSettings extends EngineSettings {
   speakReplies: boolean;
   showDemoItems: boolean;
   resumePlayback: boolean;
+  splashDurationMs: number;
 }
 
 export interface HistoryEntry {
@@ -71,6 +71,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   speakReplies: true,
   showDemoItems: true,
   resumePlayback: true,
+  splashDurationMs: 2000,
 };
 
 export const DEMO_MEDIA: MediaItem[] = [
@@ -80,7 +81,6 @@ export const DEMO_MEDIA: MediaItem[] = [
     kind: 'video',
     format: '4K · MP4',
     duration: '02:40',
-    description: 'Yeni çoklu medya oynatıcının arayüz turu.',
     demo: true,
     accent: ACCENT_GRADIENTS[0],
     addedAt: '2026-12-01T10:00:00.000Z',
@@ -91,7 +91,6 @@ export const DEMO_MEDIA: MediaItem[] = [
     kind: 'video',
     format: '1080p · WebM',
     duration: '08:15',
-    description: 'Şehir ışıklarıyla sakin bir yolculuk.',
     demo: true,
     accent: ACCENT_GRADIENTS[1],
     addedAt: '2026-12-02T10:00:00.000Z',
@@ -102,7 +101,6 @@ export const DEMO_MEDIA: MediaItem[] = [
     kind: 'audio',
     format: 'FLAC · 24-bit',
     duration: '32:10',
-    description: 'Çalışırken dinlemek için enstrümantal set.',
     demo: true,
     accent: ACCENT_GRADIENTS[2],
     addedAt: '2026-12-03T10:00:00.000Z',
@@ -113,7 +111,6 @@ export const DEMO_MEDIA: MediaItem[] = [
     kind: 'video',
     format: '4K · MKV',
     duration: '14:52',
-    description: 'Taş sokaklar ve gün batımı üzerine kısa belgesel.',
     demo: true,
     accent: ACCENT_GRADIENTS[4],
     addedAt: '2026-12-04T10:00:00.000Z',
@@ -124,7 +121,6 @@ export const DEMO_MEDIA: MediaItem[] = [
     kind: 'audio',
     format: 'MP3 · 320 kbps',
     duration: '21:04',
-    description: 'Yumuşak ritimlerle sakin bir oda.',
     demo: true,
     accent: ACCENT_GRADIENTS[5],
     addedAt: '2026-12-05T10:00:00.000Z',
@@ -135,7 +131,6 @@ export const DEMO_MEDIA: MediaItem[] = [
     kind: 'video',
     format: '1080p · MOV',
     duration: '05:30',
-    description: 'Tatil anılarından kısa bir seçki.',
     demo: true,
     accent: ACCENT_GRADIENTS[3],
     addedAt: '2026-12-06T10:00:00.000Z',

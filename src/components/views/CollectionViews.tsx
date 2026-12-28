@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock3, History, Music2, Play, Star, Trash2, UserPlus, Users, Video, X } from 'lucide-react';
+import { History, Music2, Play, Star, UserPlus, Users, Video, X } from 'lucide-react';
 import type { MediaItem, HistoryEntry, UserProfile } from '../../lib/store';
 import { USER_COLORS } from '../../lib/store';
 import { MediaCard } from '../MediaCard';
@@ -16,30 +16,22 @@ interface HistoryViewProps {
 function relativeTime(ts: number): string {
   const diff = Date.now() - ts;
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'az önce';
-  if (minutes < 60) return `${minutes} dk önce`;
+  if (minutes < 1) return 'şimdi';
+  if (minutes < 60) return `${minutes} dk`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} saat önce`;
+  if (hours < 24) return `${hours} sa`;
   const days = Math.floor(hours / 24);
-  return `${days} gün önce`;
+  return `${days} gün`;
 }
 
 export function HistoryView({ entries, onReplay, onRemove, onClear }: HistoryViewProps) {
   return (
     <div className="nv-view">
       <div className="nv-section-head">
-        <div>
-          <h3 className="nv-h2">İzleme ve Dinleme Geçmişi</h3>
-          <p className="nv-sub">{entries.length} kayıt · son açtığınız içerikler burada tutulur.</p>
-        </div>
+        <span className="nv-pill">{entries.length} kayıt</span>
         {entries.length > 0 ? (
-          <button
-            type="button"
-            data-tv-focusable="true"
-            className="nv-btn nv-btn-danger-ghost"
-            onClick={onClear}
-          >
-            <Trash2 size={15} /> Geçmişi Temizle
+          <button type="button" data-tv-focusable="true" className="nv-btn nv-btn-danger-ghost" onClick={onClear}>
+            Temizle
           </button>
         ) : null}
       </div>
@@ -49,11 +41,7 @@ export function HistoryView({ entries, onReplay, onRemove, onClear }: HistoryVie
           <span className="nv-empty-ico" aria-hidden="true">
             <History size={28} />
           </span>
-          <div className="nv-empty-title">Henüz geçmiş kaydı yok</div>
-          <div className="nv-empty-text">
-            Kitaplıktan bir medya oynattığınızda burada görünür. Asistana &quot;Geçmişi göster&quot;
-            diyerek de bu bölüme gelebilirsiniz.
-          </div>
+          <div className="nv-empty-title">Kayıt yok</div>
         </div>
       ) : (
         <div className="nv-stack">
@@ -69,11 +57,13 @@ export function HistoryView({ entries, onReplay, onRemove, onClear }: HistoryVie
                 {entry.kind === 'audio' ? <Music2 size={18} /> : <Video size={18} />}
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="nv-user-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div
+                  className="nv-user-name"
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
                   {entry.title}
                 </div>
                 <div className="nv-user-meta">
-                  <Clock3 size={11} style={{ display: 'inline', marginRight: 4, verticalAlign: -1 }} />
                   {entry.format} · {relativeTime(entry.watchedAt)}
                 </div>
               </div>
@@ -84,14 +74,14 @@ export function HistoryView({ entries, onReplay, onRemove, onClear }: HistoryVie
                   className="nv-btn nv-btn-primary nv-btn-sm"
                   onClick={() => onReplay(entry)}
                 >
-                  <Play size={14} fill="currentColor" /> Tekrar Oynat
+                  <Play size={14} fill="currentColor" /> Oynat
                 </button>
                 <button
                   type="button"
                   data-tv-focusable="true"
                   className="nv-btn nv-btn-ghost nv-btn-sm nv-icon-btn"
-                  aria-label={`${entry.title} kaydını geçmişten kaldır`}
-                  title="Geçmişten kaldır"
+                  aria-label={`${entry.title} kaydını kaldır`}
+                  title="Kaldır"
                   onClick={() => onRemove(entry.id)}
                 >
                   <X size={15} />
@@ -126,10 +116,7 @@ export function FavoritesView({
   return (
     <div className="nv-view">
       <div className="nv-section-head">
-        <div>
-          <h3 className="nv-h2">Sık Kullanılanlar</h3>
-          <p className="nv-sub">{favoriteItems.length} medya · yıldızladığınız kartlar burada toplanır.</p>
-        </div>
+        <span className="nv-pill">{favoriteItems.length} medya</span>
       </div>
 
       {favoriteItems.length === 0 ? (
@@ -137,17 +124,14 @@ export function FavoritesView({
           <span className="nv-empty-ico" aria-hidden="true">
             <Star size={28} />
           </span>
-          <div className="nv-empty-title">Sık kullanılanlar listeniz boş</div>
-          <div className="nv-empty-text">
-            Kitaplıktaki bir medya kartının yıldız butonuna basarak buraya ekleyebilirsiniz.
-          </div>
+          <div className="nv-empty-title">Favori yok</div>
           <button
             type="button"
             data-tv-focusable="true"
             className="nv-btn nv-btn-primary"
             onClick={onNavigateLibrary}
           >
-            Kitaplığa Git
+            Kitaplık
           </button>
         </div>
       ) : (
@@ -180,7 +164,10 @@ interface UsersViewProps {
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
-  return parts.slice(0, 2).map((p) => p[0]?.toLocaleUpperCase('tr-TR') ?? '').join('');
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toLocaleUpperCase('tr-TR') ?? '')
+    .join('');
 }
 
 export function UsersView({
@@ -202,10 +189,7 @@ export function UsersView({
   return (
     <div className="nv-view">
       <div className="nv-section-head">
-        <div>
-          <h3 className="nv-h2">Kullanıcı Profilleri</h3>
-          <p className="nv-sub">Her kullanıcı için ayrı tercih ve geçmiş alanı TV Box içinde yerelde saklanır.</p>
-        </div>
+        <span className="nv-pill">{users.length} profil</span>
         <form
           className="nv-row"
           style={{ flexWrap: 'nowrap' }}
@@ -218,11 +202,11 @@ export function UsersView({
             data-tv-focusable="true"
             className="nv-input"
             style={{ width: 200 }}
-            placeholder="Yeni kullanıcı adı"
+            placeholder="Kullanıcı adı"
             value={name}
             maxLength={24}
             onChange={(e) => setName(e.target.value)}
-            aria-label="Yeni kullanıcı adı"
+            aria-label="Kullanıcı adı"
           />
           <button type="submit" data-tv-focusable="true" className="nv-btn nv-btn-primary" disabled={!name.trim()}>
             <UserPlus size={15} /> Ekle
@@ -235,8 +219,7 @@ export function UsersView({
           <span className="nv-empty-ico" aria-hidden="true">
             <Users size={28} />
           </span>
-          <div className="nv-empty-title">Kullanıcı profili yok</div>
-          <div className="nv-empty-text">Yukarıdaki alandan bir kullanıcı ekleyin.</div>
+          <div className="nv-empty-title">Kullanıcı yok</div>
         </div>
       ) : (
         <div className="nv-grid nv-grid-2">
@@ -251,9 +234,6 @@ export function UsersView({
                   <div className="nv-user-name" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     {user.name}
                     {active ? <span className="nv-badge">Aktif</span> : null}
-                  </div>
-                  <div className="nv-user-meta">
-                    Yerel profil · {new Date(user.signedInAt).toLocaleDateString('tr-TR')}
                   </div>
                 </div>
                 <div className="nv-row" style={{ flexWrap: 'nowrap' }}>
@@ -271,12 +251,11 @@ export function UsersView({
                     <button
                       type="button"
                       data-tv-focusable="true"
-                      className="nv-btn nv-btn-danger-ghost nv-btn-sm nv-icon-btn"
+                      className="nv-btn nv-btn-danger-ghost nv-btn-sm"
                       aria-label={`${user.name} kullanıcısını sil`}
-                      title="Kullanıcıyı sil"
                       onClick={() => onDeleteUser(user.id)}
                     >
-                      <Trash2 size={15} />
+                      Sil
                     </button>
                   ) : null}
                 </div>

@@ -57,12 +57,19 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        private const val PREFS_NAME = "novatv_prefs"
+        private const val KEY_SPLASH_DURATION = "splash_duration_ms"
+        private const val DEFAULT_SPLASH_DURATION = 2000
+    }
+
     private var webView: WebView? = null
     private var pendingPermissionRequest: PermissionRequest? = null
     private var pendingNativeVoiceLang: String? = null
     private var pendingRemoteVoiceTrigger = false
     private var pageReady = false
     private var webOverlayOpen = false
+    private var splashDurationMs = 2000
     private var speechRecognizer: SpeechRecognizer? = null
     private var isNativeListening = false
     private var customView: View? = null
@@ -115,6 +122,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        splashDurationMs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getInt(KEY_SPLASH_DURATION, DEFAULT_SPLASH_DURATION)
+            .coerceIn(0, 10000)
+
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
@@ -150,26 +161,27 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
+            val splashMs = splashDurationMs
             var pageLoaded by remember { mutableStateOf(false) }
-            var minSplashElapsed by remember { mutableStateOf(false) }
+            var minSplashElapsed by remember { mutableStateOf(splashMs <= 0) }
             var splashTimedOut by remember { mutableStateOf(false) }
 
-            // Dikey splash ekranı en az 1.4 saniye görünür; sayfa yüklendiğinde yumuşakça kapanır.
+            // Splash ekranı ayarlanan süre kadar görünür (varsayılan 2 saniye).
             LaunchedEffect(Unit) {
-                delay(1400L)
+                if (splashMs > 0) delay(splashMs.toLong())
                 minSplashElapsed = true
             }
             LaunchedEffect(Unit) {
-                delay(7000L)
+                delay((splashMs + 6000L).coerceAtLeast(6000L))
                 splashTimedOut = true
             }
 
-            val splashVisible = !(minSplashElapsed && (pageLoaded || splashTimedOut))
+            val splashVisible = splashMs > 0 && !(minSplashElapsed && (pageLoaded || splashTimedOut))
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ComposeColor(0xFF07080C))
+                    .background(ComposeColor(0xFF0B0E15))
             ) {
                 NovaPlayerScreen(
                     onWebViewReady = { view ->
@@ -268,6 +280,23 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun setOverlayOpen(open: Boolean) {
             webOverlayOpen = open
+        }
+
+        @JavascriptInterface
+        fun setSplashDuration(ms: Int) {
+            val safe = ms.coerceIn(0, 10000)
+            splashDurationMs = safe
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_SPLASH_DURATION, safe)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun getSplashDuration(): Int {
+            return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getInt(KEY_SPLASH_DURATION, DEFAULT_SPLASH_DURATION)
+                .coerceIn(0, 10000)
         }
     }
 
@@ -576,11 +605,13 @@ private fun SplashScreenImage() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(ComposeColor(0xFF07080C))
+            .background(ComposeColor(0xFF0B0E15))
     ) {
         val isPortrait = maxHeight >= maxWidth
         Image(
-            painter = painterResource(id = R.drawable.splash_screen),
+            painter = painterResource(
+                id = if (isPortrait) R.drawable.splash_screen else R.drawable.splash_screen_land
+            ),
             contentDescription = null,
             contentScale = if (isPortrait) ContentScale.Crop else ContentScale.Fit,
             modifier = Modifier.fillMaxSize()

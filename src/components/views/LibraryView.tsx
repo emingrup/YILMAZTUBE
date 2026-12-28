@@ -35,12 +35,6 @@ export function LibraryView({
   return (
     <div className="nv-view">
       <div className="nv-section-head">
-        <div>
-          <h3 className="nv-h2">Medya Kitaplığı</h3>
-          <p className="nv-sub">
-            {totalCount} içerik · Cihazdan video ya da ses dosyası açın, oynatıcıya anında gelsin.
-          </p>
-        </div>
         <div className="nv-row">
           <div style={{ position: 'relative', width: 210 }}>
             <Search
@@ -57,15 +51,15 @@ export function LibraryView({
               data-tv-focusable="true"
               className="nv-input"
               style={{ paddingLeft: 32, paddingRight: 30 }}
-              placeholder="Kitaplıkta ara..."
+              placeholder="Ara..."
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
-              aria-label="Kitaplıkta ara"
+              aria-label="Ara"
             />
             {query ? (
               <button
                 type="button"
-                aria-label="Aramayı temizle"
+                aria-label="Temizle"
                 onClick={() => onQueryChange('')}
                 style={{
                   position: 'absolute',
@@ -91,20 +85,21 @@ export function LibraryView({
           >
             <FilePlus2 size={16} /> Medya Aç
           </button>
-          <input
-            ref={inputRef}
-            className="nv-hidden-input"
-            type="file"
-            accept="video/*,audio/*,.mkv,.m4v,.mov,.webm,.mp4,.mp3,.flac,.wav,.m4a,.ogg"
-            multiple
-            onChange={(e) => {
-              if (e.target.files && e.target.files.length > 0) {
-                onPickFiles(e.target.files);
-              }
-              e.target.value = '';
-            }}
-          />
         </div>
+        <span className="nv-pill">{totalCount} medya</span>
+        <input
+          ref={inputRef}
+          className="nv-hidden-input"
+          type="file"
+          accept="video/*,audio/*,.mkv,.m4v,.mov,.webm,.mp4,.mp3,.flac,.wav,.m4a,.ogg"
+          multiple
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              onPickFiles(e.target.files);
+            }
+            e.target.value = '';
+          }}
+        />
       </div>
 
       {filtered.length === 0 ? (
@@ -112,14 +107,7 @@ export function LibraryView({
           <span className="nv-empty-ico" aria-hidden="true">
             <FolderOpen size={28} />
           </span>
-          <div className="nv-empty-title">
-            {normalized ? 'Aramanızla eşleşen medya yok' : 'Kitaplık boş görünüyor'}
-          </div>
-          <div className="nv-empty-text">
-            {normalized
-              ? `"${query}" için sonuç bulunamadı. Farklı bir ad deneyin veya aramayı temizleyin.`
-              : 'Cihazınızdan bir video veya ses dosyası seçerek oynatmaya başlayın. Örnek içerikler Ayarlar > Oynatıcı bölümünden açılabilir.'}
-          </div>
+          <div className="nv-empty-title">{normalized ? 'Sonuç yok' : 'Medya yok'}</div>
           <div className="nv-row" style={{ justifyContent: 'center' }}>
             <button
               type="button"
@@ -127,15 +115,10 @@ export function LibraryView({
               className="nv-btn nv-btn-primary"
               onClick={() => inputRef.current?.click()}
             >
-              <FilePlus2 size={16} /> Cihazdan Medya Aç
+              <FilePlus2 size={16} /> Medya Aç
             </button>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              className="nv-btn"
-              onClick={onOpenYouTube}
-            >
-              YouTube&apos;u Aç
+            <button type="button" data-tv-focusable="true" className="nv-btn" onClick={onOpenYouTube}>
+              YouTube
             </button>
           </div>
         </div>

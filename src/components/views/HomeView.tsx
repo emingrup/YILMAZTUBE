@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Clock3,
   History,
   LibraryBig,
@@ -14,7 +13,6 @@ import type { ComponentType } from 'react';
 import type { SectionKey } from '../../lib/nav';
 
 interface HomeViewProps {
-  activeUserName: string;
   stats: {
     libraryCount: number;
     favoritesCount: number;
@@ -31,14 +29,11 @@ interface QuickCard {
   key: string;
   title: string;
   sub: string;
-  text: string;
   icon: ComponentType<{ size?: number; strokeWidth?: number }>;
-  actionLabel: string;
   onAction: () => void;
 }
 
 export function HomeView({
-  activeUserName,
   stats,
   onOpenYouTube,
   onOpenYouTubeWeb,
@@ -49,55 +44,43 @@ export function HomeView({
     {
       key: 'library',
       title: 'Kitaplık',
-      sub: `${stats.libraryCount} medya kartı`,
-      text: 'Cihazınızdan video veya ses dosyası açın; oynatıcı anında hazır olsun.',
+      sub: `${stats.libraryCount} medya`,
       icon: LibraryBig,
-      actionLabel: 'Kitaplığı Aç',
       onAction: () => onNavigate('library'),
     },
     {
       key: 'history',
       title: 'Geçmiş',
       sub: `${stats.historyCount} kayıt`,
-      text: 'Son açtığınız içerikleri görün, kaldığınız yerden devam edin.',
       icon: History,
-      actionLabel: 'Geçmişi Aç',
       onAction: () => onNavigate('history'),
     },
     {
       key: 'favorites',
       title: 'Sık Kullanılanlar',
       sub: `${stats.favoritesCount} medya`,
-      text: 'Yıldızladığınız içeriklere tek dokunuşla ulaşın.',
       icon: Star,
-      actionLabel: 'Listeyi Aç',
       onAction: () => onNavigate('favorites'),
     },
     {
       key: 'users',
       title: 'Kullanıcılar',
       sub: `${stats.userCount} profil`,
-      text: 'Ev halkı için ayrı profiller; aktif kullanıcı: ' + activeUserName + '.',
       icon: Users,
-      actionLabel: 'Profilleri Aç',
       onAction: () => onNavigate('users'),
     },
     {
       key: 'settings',
       title: 'Ayarlar',
       sub: 'Genel · Oynatıcı · Asistan',
-      text: 'Sesli yanıtlar, uyandırma kelimesi, tam ekran ve oynatıcı tercihleri.',
       icon: Settings2,
-      actionLabel: 'Ayarlara Git',
       onAction: () => onNavigate('settings'),
     },
     {
       key: 'assistant',
-      title: 'Nova Asistan',
-      sub: 'Ücretsiz · API yok · Çevrimdışı komutlar',
-      text: 'Kumanda mikrofonuna basın veya yazarak komut verin; tüm bölümlere erişin.',
+      title: 'Asistan',
+      sub: 'Yerel · Ücretsiz',
       icon: Sparkles,
-      actionLabel: 'Asistanı Aç',
       onAction: onOpenAssistant,
     },
   ];
@@ -109,11 +92,7 @@ export function HomeView({
           <span className="nv-kicker">
             <Youtube size={13} /> YouTube · Android TV Box
           </span>
-          <h2 className="nv-hero-title">YouTube&apos;u tek tuşla açın</h2>
-          <p className="nv-hero-text">
-            Ana Sayfa butonu, Android TV Box üzerindeki YouTube uygulamasını doğrudan başlatır. Uygulama
-            kapanmaz; geri döndüğünüzde kaldığınız bölümden devam edersiniz.
-          </p>
+          <h2 className="nv-hero-title">YouTube TV</h2>
           <div className="nv-hero-actions">
             <button
               type="button"
@@ -121,7 +100,7 @@ export function HomeView({
               className="nv-btn nv-btn-danger"
               onClick={onOpenYouTube}
             >
-              <Play size={16} fill="currentColor" /> YouTube&apos;u Aç
+              <Play size={16} fill="currentColor" /> YouTube Aç
             </button>
             <button
               type="button"
@@ -129,7 +108,7 @@ export function HomeView({
               className="nv-btn"
               onClick={onOpenYouTubeWeb}
             >
-              <Youtube size={16} /> YouTube Web TV
+              <Youtube size={16} /> Web TV
             </button>
             <button
               type="button"
@@ -149,7 +128,7 @@ export function HomeView({
             </span>
             <div>
               <div className="nv-stat-value">{stats.libraryCount}</div>
-              <div className="nv-stat-label">Kitaplıktaki medya kartı</div>
+              <div className="nv-stat-label">Medya</div>
             </div>
           </div>
           <div className="nv-card nv-stat-card">
@@ -158,7 +137,7 @@ export function HomeView({
             </span>
             <div>
               <div className="nv-stat-value">{stats.historyCount}</div>
-              <div className="nv-stat-label">Geçmişteki kayıt</div>
+              <div className="nv-stat-label">Geçmiş</div>
             </div>
           </div>
           <div className="nv-card nv-stat-card">
@@ -167,17 +146,14 @@ export function HomeView({
             </span>
             <div>
               <div className="nv-stat-value">{stats.favoritesCount}</div>
-              <div className="nv-stat-label">Sık kullanılan medya</div>
+              <div className="nv-stat-label">Favori</div>
             </div>
           </div>
         </div>
       </div>
 
       <div className="nv-section-head">
-        <div>
-          <h3 className="nv-h2">Hızlı Bölümler</h3>
-          <p className="nv-sub">Kumanda yön tuşlarıyla kartlar arasında gezinin, OK ile seçin.</p>
-        </div>
+        <h3 className="nv-h2">Bölümler</h3>
       </div>
 
       <div className="nv-grid nv-grid-3">
@@ -194,14 +170,13 @@ export function HomeView({
                   <div className="nv-quick-sub">{card.sub}</div>
                 </div>
               </div>
-              <p className="nv-quick-text">{card.text}</p>
               <button
                 type="button"
                 data-tv-focusable="true"
                 className="nv-btn nv-btn-sm"
                 onClick={card.onAction}
               >
-                {card.actionLabel} <ArrowRight size={14} />
+                Aç
               </button>
             </section>
           );

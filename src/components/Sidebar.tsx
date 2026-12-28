@@ -19,7 +19,6 @@ interface SidebarProps {
   activeSection: SectionKey;
   settingsTab: SettingsTab;
   openMenu: OpenMenuKey;
-  wakeWordLabel: string | null;
   activeUserName: string;
   activeUserColor: string;
   onOpenMenu: (menu: OpenMenuKey) => void;
@@ -31,11 +30,10 @@ interface ChildItem {
   key: string;
   label: string;
   icon: ComponentType<{ size?: number; strokeWidth?: number }>;
-  tail?: string;
 }
 
 const YOUTUBE_CHILDREN: ChildItem[] = [
-  { key: 'home', label: 'Ana Sayfa', icon: Home, tail: 'YouTube' },
+  { key: 'home', label: 'Ana Sayfa', icon: Home },
   { key: 'library', label: 'Kitaplık', icon: LibraryBig },
   { key: 'history', label: 'Geçmiş', icon: History },
   { key: 'favorites', label: 'Sık Kullanılanlar', icon: Star },
@@ -61,7 +59,6 @@ export function Sidebar({
   activeSection,
   settingsTab,
   openMenu,
-  wakeWordLabel,
   activeUserName,
   activeUserColor,
   onOpenMenu,
@@ -70,22 +67,17 @@ export function Sidebar({
 }: SidebarProps) {
   const youtubeOpen = openMenu === 'youtube';
   const settingsOpen = openMenu === 'settings';
-  const youtubeIsActive =
-    activeSection !== 'settings';
+  const youtubeIsActive = activeSection !== 'settings';
 
   return (
-    <aside className="nv-sidebar" aria-label="Bölüm menüsü">
+    <aside className="nv-sidebar" aria-label="Menü">
       <div className="nv-brand">
         <img src="/icon.png" alt="NovaTV Player" />
-        <div>
-          <div className="nv-brand-title">NovaTV Player</div>
-          <div className="nv-brand-sub">TV Box · Medya Merkezi</div>
-        </div>
+        <div className="nv-brand-title">NovaTV Player</div>
       </div>
 
-      <div className="nv-menu-label">Menü</div>
       <nav className="nv-menu">
-        {/* YOUTUBE section card */}
+        {/* YouTube section card */}
         <div>
           <button
             type="button"
@@ -99,9 +91,8 @@ export function Sidebar({
             <span className="nv-menu-ico" aria-hidden="true">
               <Youtube size={20} strokeWidth={2.1} />
             </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span className="nv-menu-title">YouTube</span>
-              <span className="nv-menu-sub">Medya bölümleri · listeden seçin</span>
+            <span className="nv-menu-title" style={{ flex: 1 }}>
+              YouTube
             </span>
             <ChevronDown className="nv-chevron" size={18} aria-hidden="true" />
           </button>
@@ -120,7 +111,6 @@ export function Sidebar({
                   >
                     <Icon size={16} strokeWidth={2} />
                     <span>{child.label}</span>
-                    {child.tail ? <span className="nv-subbtn-tail">{child.tail}</span> : null}
                   </button>
                 );
               })}
@@ -142,9 +132,8 @@ export function Sidebar({
             <span className="nv-menu-ico" aria-hidden="true">
               <Settings2 size={20} strokeWidth={2.1} />
             </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span className="nv-menu-title">Ayarlar</span>
-              <span className="nv-menu-sub">Genel · Oynatıcı · Asistan</span>
+            <span className="nv-menu-title" style={{ flex: 1 }}>
+              Ayarlar
             </span>
             <ChevronDown className="nv-chevron" size={18} aria-hidden="true" />
           </button>
@@ -176,22 +165,14 @@ export function Sidebar({
           <span className="nv-menu-ico" aria-hidden="true" style={{ width: 34, height: 34, flexBasis: 34 }}>
             <Mic size={16} strokeWidth={2.1} />
           </span>
-          <div style={{ minWidth: 0 }}>
-            <div className="nv-mic-hint-title">Kumanda mikrofonu · Asistan</div>
-            <div className="nv-mic-hint-sub">
-              {wakeWordLabel ? `Uyandırma: "${wakeWordLabel}" açık` : 'Mikrofon tuşu uygulamayı kilitler'}
-            </div>
-          </div>
+          <div className="nv-mic-hint-title">Mikrofon · Asistan</div>
         </div>
         <div className="nv-user-chip">
           <span className="nv-avatar" style={{ background: activeUserColor }}>
             {initials(activeUserName)}
           </span>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 620, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {activeUserName}
-            </div>
-            <div style={{ fontSize: 10.5, color: 'var(--nv-muted)' }}>Aktif kullanıcı</div>
+          <div style={{ fontSize: 12.5, fontWeight: 620, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {activeUserName}
           </div>
         </div>
       </div>

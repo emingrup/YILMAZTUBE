@@ -48,7 +48,6 @@ interface AssistantPanelProps {
   processing: boolean;
   speakReplies: boolean;
   showTextInput: boolean;
-  wakeWord: string;
   onToggleSpeakReplies: () => void;
   onSubmitUtterance: (utterance: string, alternatives: string[], source: 'voice' | 'text') => void;
   onNotify: (message: string) => void;
@@ -57,12 +56,12 @@ interface AssistantPanelProps {
 
 const QUICK_COMMANDS = [
   'YouTube aç',
-  'Kitaplığı aç',
-  'Geçmişi göster',
-  'Sık kullanılanları göster',
+  'Kitaplık',
+  'Geçmiş',
+  'Favoriler',
   'Kullanıcılar',
-  'Ayarları aç',
-  'Sesli yanıtı kapat',
+  'Ayarlar',
+  'Sessiz konuş',
   'Tamam',
 ];
 
@@ -75,7 +74,6 @@ export function AssistantPanel({
   processing,
   speakReplies,
   showTextInput,
-  wakeWord,
   onToggleSpeakReplies,
   onSubmitUtterance,
   onNotify,
@@ -259,7 +257,7 @@ export function AssistantPanel({
           nativeListeningRef.current = true;
           isListeningRef.current = true;
           setIsListening(true);
-          setMicStatus('Kumanda mikrofonu dinliyor... Komutunuzu söyleyin.');
+          setMicStatus('Dinleniyor');
           return;
         }
       }
@@ -270,9 +268,9 @@ export function AssistantPanel({
       };
       const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
       if (!SpeechRec) {
-        const msg = 'Bu ortamda ses tanıma yok. Komutunuzu yazabilir veya hızlı komutları seçebilirsiniz.';
+        const msg = 'Ses tanıma yok';
         setMicStatus(msg);
-        onNotify('Ses tanıma kullanılamıyor; komutunuzu yazın.');
+        onNotify(msg);
         return;
       }
 
@@ -337,8 +335,8 @@ export function AssistantPanel({
               recognitionRef.current = null;
               isListeningRef.current = false;
               setIsListening(false);
-              setMicStatus('Mikrofon izni verilmedi. Komutu aşağıya yazabilirsiniz.');
-              onNotify('Mikrofon izni verilmedi.');
+              setMicStatus('Mikrofon izni yok');
+              onNotify('Mikrofon izni yok');
               return;
             }
             if (code === 'no-speech' || code === 'aborted') return;
@@ -351,7 +349,7 @@ export function AssistantPanel({
             if (pending) {
               submitCapturedTranscript(pending, latestAlternativesRef.current);
             } else {
-              setMicStatus('Mikrofon dinlemesi tamamlanamadı. Komutunuzu yazarak da gönderebilirsiniz.');
+              setMicStatus('Ses alınamadı');
             }
           };
 
@@ -386,11 +384,11 @@ export function AssistantPanel({
         startRecognitionInstance();
         isListeningRef.current = true;
         setIsListening(true);
-        setMicStatus('Dinliyorum... Durakladığınızda uygulanır, bitirmek için "tamam" deyin.');
+        setMicStatus('Dinleniyor');
       } catch {
         isListeningRef.current = false;
         setIsListening(false);
-        setMicStatus('Ses tanıma başlatılamadı. Komutunuzu aşağıya yazabilirsiniz.');
+        setMicStatus('Ses tanıma başlatılamadı');
       }
     },
     [clearTimers, submitCapturedTranscript, onNotify]
@@ -403,7 +401,7 @@ export function AssistantPanel({
       if (pending) {
         submitCapturedTranscript(pending, latestAlternativesRef.current);
       } else {
-        setMicStatus('Dinleme durduruldu.');
+        setMicStatus('Durdu');
       }
       return;
     }
@@ -468,10 +466,10 @@ export function AssistantPanel({
   if (!open) return null;
 
   const statusLabel = isListening
-    ? 'Dinleniyor...'
+    ? 'Dinleniyor'
     : processing
-      ? 'Yanıt hazırlanıyor...'
-      : micStatus ?? `Hazır · uyandırma kelimesi "${wakeWord}"`;
+      ? 'Bekleyin'
+      : micStatus ?? 'Hazır';
 
   return (
     <div
@@ -485,14 +483,14 @@ export function AssistantPanel({
         data-tv-scope="assistant"
         role="dialog"
         aria-modal="true"
-        aria-label="Nova Asistan"
+        aria-label="Asistan"
       >
         <div className="nv-assistant-head">
           <span className={`nv-assistant-orb ${isListening ? 'listening' : ''}`} aria-hidden="true">
             <Sparkles size={19} />
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="nv-assistant-title">Nova Asistan</div>
+            <div className="nv-assistant-title">Asistan</div>
             <div className="nv-assistant-status">{statusLabel}</div>
           </div>
           <button
@@ -526,12 +524,12 @@ export function AssistantPanel({
           ))}
           {processing ? (
             <div className="nv-msg assistant" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Loader2 size={15} className="animate-spin" /> Düşünüyor...
+              <Loader2 size={15} className="animate-spin" /> Bekleyin
             </div>
           ) : null}
           {isListening ? (
             <div className="nv-msg user" style={{ opacity: 0.86 }}>
-              {liveTranscript || 'Sizi dinliyorum...'}
+              {liveTranscript || 'Dinleniyor'} 
             </div>
           ) : null}
         </div>
@@ -577,10 +575,10 @@ export function AssistantPanel({
                 data-tv-focusable="true"
                 className="nv-input"
                 style={{ flex: 1, minWidth: 0 }}
-                placeholder="Komut yazın: YouTube aç, kitaplığı aç, geçmişi göster..."
+                placeholder="Komut yaz..."
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                aria-label="Asistan komutu"
+                aria-label="Komut"
               />
               <button
                 type="submit"
@@ -593,7 +591,7 @@ export function AssistantPanel({
             </form>
           ) : (
             <div style={{ flex: 1, fontSize: 12, color: 'var(--nv-muted)', lineHeight: 1.45 }}>
-              Yazılı giriş kapalı. Konuşmak için &quot;Konuş&quot; düğmesine ya da kumanda mikrofon tuşuna basın.
+              Yazılı giriş kapalı
             </div>
           )}
         </div>
