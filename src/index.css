@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --nv-bg: #050506;
-  --nv-panel: #0e0e12;
-  --nv-surface: rgba(28, 28, 34, 0.78);
-  --nv-stroke: rgba(255, 255, 255, 0.075);
-  --nv-stroke-strong: rgba(255, 255, 255, 0.16);
-  --nv-text: #f5f5f7;
-  --nv-muted: #98989f;
-  --nv-blue: #0a84ff;
-  --nv-red: #ff3b30;
-  --nv-green: #30d158;
+  --nv-bg: #0a0a0b;
+  --nv-panel: #121213;
+  --nv-surface: rgba(24, 24, 26, 0.9);
+  --nv-stroke: rgba(255, 255, 255, 0.08);
+  --nv-stroke-strong: rgba(255, 255, 255, 0.17);
+  --nv-text: #f1f1f2;
+  --nv-muted: #949499;
+  --nv-blue: #9a9aa0;
+  --nv-red: #8f403b;
+  --nv-green: #8f9790;
   --nv-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
   --nv-spring-soft: cubic-bezier(0.25, 1, 0.35, 1);
 }
@@ -73,9 +73,9 @@ button {
 }
 
 [data-tv-focusable="true"]:focus {
-  outline: 2px solid rgba(255, 255, 255, 0.92);
+  outline: 2px solid rgba(228, 228, 232, 0.9);
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px rgba(10, 132, 255, 0.32), 0 16px 38px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 5px rgba(200, 200, 206, 0.16), 0 14px 32px rgba(0, 0, 0, 0.55);
 }
 
 button[data-tv-focusable="true"]:focus {
@@ -93,9 +93,8 @@ button[data-tv-focusable="true"]:active {
   height: 100vh;
   width: 100vw;
   overflow: hidden;
-  background: radial-gradient(1200px 720px at 82% -12%, rgba(28, 44, 82, 0.42), transparent 62%),
-    radial-gradient(900px 600px at -8% 110%, rgba(62, 20, 44, 0.34), transparent 60%),
-    linear-gradient(180deg, #08080b 0%, #050506 48%, #040405 100%);
+  background: radial-gradient(1100px 640px at 50% -18%, rgba(255, 255, 255, 0.045), transparent 62%),
+    linear-gradient(180deg, #121213 0%, #0b0b0c 46%, #080809 100%);
 }
 
 .nv-app::before {
@@ -103,10 +102,10 @@ button[data-tv-focusable="true"]:active {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 3px 3px;
-  opacity: 0.5;
-  mix-blend-mode: overlay;
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px),
+    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: auto, 3px 3px;
+  opacity: 0.55;
 }
 
 /* ---------- Sidebar ---------- */
@@ -119,10 +118,9 @@ button[data-tv-focusable="true"]:active {
   display: flex;
   flex-direction: column;
   padding: 26px 18px 20px;
-  background: linear-gradient(180deg, rgba(30, 30, 36, 0.9) 0%, rgba(14, 14, 17, 0.96) 46%, rgba(8, 8, 10, 0.98) 100%);
+  background: linear-gradient(180deg, #171718 0%, #101011 44%, #0b0b0c 100%);
   border-right: 1px solid var(--nv-stroke);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 22px 0 60px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.035), 18px 0 44px rgba(0, 0, 0, 0.5);
 }
 
 .nv-sidebar::before {
@@ -130,7 +128,7 @@ button[data-tv-focusable="true"]:active {
   position: absolute;
   inset: 0 0 auto 0;
   height: 120px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent);
   pointer-events: none;
 }
 
@@ -187,8 +185,8 @@ button[data-tv-focusable="true"]:active {
   padding: 14px 14px;
   border-radius: 18px;
   border: 1px solid var(--nv-stroke);
-  background: linear-gradient(155deg, rgba(58, 58, 66, 0.72), rgba(22, 22, 27, 0.92) 52%, rgba(13, 13, 17, 0.96));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 24px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(160deg, #262628 0%, #18181a 52%, #101011 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 18px rgba(0, 0, 0, 0.32);
   text-align: left;
   color: var(--nv-text);
 }
@@ -198,11 +196,12 @@ button[data-tv-focusable="true"]:active {
 }
 
 .nv-menu-card.open {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.17);
 }
 
 .nv-menu-card.active {
-  background: linear-gradient(155deg, rgba(70, 78, 96, 0.78), rgba(24, 28, 38, 0.94) 55%, rgba(13, 13, 17, 0.97));
+  background: linear-gradient(160deg, #363639 0%, #222224 52%, #151516 100%);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .nv-menu-ico {
@@ -213,18 +212,19 @@ button[data-tv-focusable="true"]:active {
   height: 38px;
   flex: 0 0 38px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: linear-gradient(160deg, #2a2a2c, #18181a);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .nv-menu-card.open .nv-menu-ico {
-  background: linear-gradient(150deg, rgba(255, 59, 48, 0.9), rgba(160, 20, 30, 0.85));
+  background: linear-gradient(150deg, #8a8a90, #4a4a4e 52%, #2a2a2c);
   border-color: rgba(255, 255, 255, 0.2);
+  color: #0b0b0c;
 }
 
 .nv-menu-card[data-kind="settings"].open .nv-menu-ico {
-  background: linear-gradient(150deg, rgba(10, 132, 255, 0.92), rgba(20, 64, 150, 0.88));
+  background: linear-gradient(150deg, #8a8a90, #4a4a4e 52%, #2a2a2c);
 }
 
 .nv-menu-title {
@@ -294,8 +294,8 @@ button[data-tv-focusable="true"]:active {
 }
 
 .nv-subbtn.active {
-  background: linear-gradient(140deg, rgba(10, 132, 255, 0.26), rgba(255, 255, 255, 0.06));
-  border-color: rgba(120, 190, 255, 0.34);
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.045));
+  border-color: rgba(255, 255, 255, 0.2);
   color: #fff;
 }
 
@@ -320,8 +320,8 @@ button[data-tv-focusable="true"]:active {
   gap: 10px;
   padding: 12px 13px;
   border-radius: 16px;
-  border: 1px solid rgba(120, 190, 255, 0.18);
-  background: linear-gradient(150deg, rgba(10, 132, 255, 0.14), rgba(10, 10, 14, 0.7));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: linear-gradient(150deg, #202022, #121213);
 }
 
 .nv-mic-hint-title {
@@ -360,13 +360,13 @@ button[data-tv-focusable="true"]:active {
 
 @keyframes nv-pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.55);
+    box-shadow: 0 0 0 0 rgba(210, 210, 216, 0.42);
   }
   70% {
-    box-shadow: 0 0 0 16px rgba(255, 59, 48, 0);
+    box-shadow: 0 0 0 16px rgba(210, 210, 216, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0);
+    box-shadow: 0 0 0 0 rgba(210, 210, 216, 0);
   }
 }
 
@@ -521,8 +521,8 @@ button[data-tv-focusable="true"]:active {
   padding: 10px 16px;
   border-radius: 13px;
   border: 1px solid var(--nv-stroke-strong);
-  background: linear-gradient(160deg, rgba(70, 70, 78, 0.7), rgba(26, 26, 31, 0.92));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 8px 18px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(160deg, #303033 0%, #1e1e20 55%, #141415 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 6px 14px rgba(0, 0, 0, 0.32);
   font-size: 13.5px;
   font-weight: 600;
   color: var(--nv-text);
@@ -530,16 +530,16 @@ button[data-tv-focusable="true"]:active {
 }
 
 .nv-btn-primary {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: linear-gradient(160deg, #2f8fff 0%, #0a84ff 42%, #0757c4 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 24px rgba(10, 132, 255, 0.32);
+  border-color: rgba(255, 255, 255, 0.2);
+  background: linear-gradient(160deg, #4c4c50 0%, #2b2b2e 48%, #19191a 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 18px rgba(0, 0, 0, 0.4);
   color: #fff;
 }
 
 .nv-btn-danger {
-  border-color: rgba(255, 120, 110, 0.3);
-  background: linear-gradient(160deg, rgba(255, 82, 70, 0.92), rgba(160, 22, 22, 0.92));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 24px rgba(255, 59, 48, 0.25);
+  border-color: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(160deg, #6e3a36 0%, #3e2220 52%, #231413 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 18px rgba(0, 0, 0, 0.4);
   color: #fff;
 }
 
@@ -571,15 +571,15 @@ button[data-tv-focusable="true"]:active {
   position: relative;
   border-radius: 22px;
   border: 1px solid var(--nv-stroke);
-  background: linear-gradient(155deg, rgba(38, 38, 45, 0.72), rgba(16, 16, 20, 0.9) 56%, rgba(10, 10, 13, 0.94));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 40px rgba(0, 0, 0, 0.34);
+  background: linear-gradient(160deg, #1b1b1d 0%, #131314 56%, #0d0d0e 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 14px 30px rgba(0, 0, 0, 0.36);
   overflow: hidden;
 }
 
 .nv-card:focus-within {
-  border-color: rgba(140, 200, 255, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(10, 132, 255, 0.22),
-    0 22px 46px rgba(0, 0, 0, 0.48);
+  border-color: rgba(220, 220, 225, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(210, 210, 216, 0.14),
+    0 18px 38px rgba(0, 0, 0, 0.46);
 }
 
 .nv-empty {
@@ -635,8 +635,8 @@ button[data-tv-focusable="true"]:active {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  background: radial-gradient(520px 260px at 88% 12%, rgba(255, 59, 48, 0.4), transparent 70%),
-    linear-gradient(150deg, rgba(48, 28, 32, 0.85), rgba(18, 14, 16, 0.92) 52%, rgba(9, 9, 12, 0.96));
+  background: radial-gradient(560px 280px at 86% 8%, rgba(255, 255, 255, 0.09), transparent 68%),
+    linear-gradient(150deg, #2c2c2f 0%, #1a1a1c 50%, #101011 100%);
 }
 
 .nv-hero-main::after {
@@ -661,9 +661,9 @@ button[data-tv-focusable="true"]:active {
   width: fit-content;
   padding: 6px 11px;
   border-radius: 999px;
-  background: rgba(255, 59, 48, 0.18);
-  border: 1px solid rgba(255, 110, 100, 0.35);
-  color: #ffb3ac;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(241, 241, 242, 0.86);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.1em;
@@ -792,9 +792,9 @@ button[data-tv-focusable="true"]:active {
 
 .nv-media-card:focus-within {
   transform: translateY(-4px) scale(1.016);
-  border-color: rgba(140, 200, 255, 0.5);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(10, 132, 255, 0.25),
-    0 26px 52px rgba(0, 0, 0, 0.55);
+  border-color: rgba(220, 220, 225, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(210, 210, 216, 0.14),
+    0 22px 44px rgba(0, 0, 0, 0.55);
 }
 
 .nv-media-thumb {
@@ -811,8 +811,8 @@ button[data-tv-focusable="true"]:active {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 30% 15%, rgba(255, 255, 255, 0.2), transparent 55%),
-    linear-gradient(180deg, transparent 42%, rgba(0, 0, 0, 0.42));
+  background: radial-gradient(ellipse at 30% 15%, rgba(255, 255, 255, 0.09), transparent 55%),
+    linear-gradient(180deg, transparent 42%, rgba(0, 0, 0, 0.45));
   pointer-events: none;
 }
 
@@ -858,9 +858,9 @@ button[data-tv-focusable="true"]:active {
   width: 54px;
   height: 54px;
   border-radius: 18px;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 10px 24px rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 18px rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(10px);
 }
 
@@ -938,8 +938,8 @@ button[data-tv-focusable="true"]:active {
 }
 
 .nv-tab.active {
-  background: rgba(10, 132, 255, 0.22);
-  border-color: rgba(120, 190, 255, 0.42);
+  background: linear-gradient(160deg, #3a3a3d, #222224);
+  border-color: rgba(255, 255, 255, 0.2);
   color: #fff;
 }
 
@@ -951,13 +951,13 @@ button[data-tv-focusable="true"]:active {
   padding: 17px 20px;
   border-radius: 18px;
   border: 1px solid var(--nv-stroke);
-  background: linear-gradient(150deg, rgba(34, 34, 40, 0.68), rgba(14, 14, 18, 0.88));
+  background: linear-gradient(160deg, #1c1c1e, #121213);
   transition: border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .nv-setting-row:focus-within {
-  border-color: rgba(140, 200, 255, 0.42);
-  box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.22), 0 18px 36px rgba(0, 0, 0, 0.4);
+  border-color: rgba(220, 220, 225, 0.3);
+  box-shadow: 0 0 0 1px rgba(210, 210, 216, 0.14), 0 14px 28px rgba(0, 0, 0, 0.38);
 }
 
 .nv-setting-title {
@@ -984,8 +984,8 @@ button[data-tv-focusable="true"]:active {
   height: 32px;
   flex: 0 0 54px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #1a1a1c;
 }
 
 .nv-switch::after {
@@ -996,14 +996,14 @@ button[data-tv-focusable="true"]:active {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #ffffff, #d9d9de);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(180deg, #e4e4e8, #a9a9af);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
   transition: transform 0.34s var(--nv-spring), background-color 0.2s ease;
 }
 
 .nv-switch.on {
-  background: linear-gradient(180deg, #2f8fff, #0a6fe0);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(180deg, #5c5c60, #2f2f32);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .nv-switch.on::after {
@@ -1027,8 +1027,8 @@ button[data-tv-focusable="true"]:active {
 }
 
 .nv-input:focus {
-  border-color: rgba(110, 180, 255, 0.8);
-  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.24);
+  border-color: rgba(220, 220, 225, 0.55);
+  box-shadow: 0 0 0 4px rgba(210, 210, 216, 0.14);
 }
 
 .nv-row {
@@ -1062,9 +1062,9 @@ button[data-tv-focusable="true"]:active {
   gap: 5px;
   padding: 4px 9px;
   border-radius: 999px;
-  background: rgba(48, 209, 88, 0.16);
-  border: 1px solid rgba(48, 209, 88, 0.34);
-  color: #8ff0a6;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #e6e6e9;
   font-size: 10.5px;
   font-weight: 650;
 }
@@ -1074,8 +1074,8 @@ button[data-tv-focusable="true"]:active {
   gap: 11px;
   padding: 15px 17px;
   border-radius: 18px;
-  border: 1px solid rgba(120, 190, 255, 0.18);
-  background: linear-gradient(150deg, rgba(10, 132, 255, 0.11), rgba(12, 12, 16, 0.72));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: linear-gradient(150deg, #1e1e20, #121213);
   font-size: 12.5px;
   line-height: 1.55;
   color: rgba(245, 245, 247, 0.8);
@@ -1088,8 +1088,8 @@ button[data-tv-focusable="true"]:active {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: radial-gradient(1000px 520px at 50% -10%, rgba(24, 38, 68, 0.55), transparent 65%),
-    rgba(4, 4, 6, 0.975);
+  background: radial-gradient(1000px 520px at 50% -10%, rgba(255, 255, 255, 0.045), transparent 65%),
+    rgba(8, 8, 9, 0.985);
   backdrop-filter: blur(26px) saturate(140%);
   animation: nv-panel-in 0.34s var(--nv-spring) both;
 }
@@ -1124,8 +1124,8 @@ button[data-tv-focusable="true"]:active {
   border-radius: 24px;
   border: 1px solid var(--nv-stroke);
   overflow: hidden;
-  background: #08080a;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 70px rgba(0, 0, 0, 0.55);
+  background: #0a0a0b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 56px rgba(0, 0, 0, 0.55);
 }
 
 .nv-player-stage video {
@@ -1152,8 +1152,8 @@ button[data-tv-focusable="true"]:active {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(620px 360px at 50% 42%, rgba(10, 132, 255, 0.18), transparent 68%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 30%);
+  background: radial-gradient(620px 360px at 50% 42%, rgba(255, 255, 255, 0.07), transparent 68%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 30%);
   pointer-events: none;
 }
 
@@ -1166,9 +1166,9 @@ button[data-tv-focusable="true"]:active {
   width: 112px;
   height: 112px;
   border-radius: 34px;
-  background: linear-gradient(150deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.04));
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 22px 50px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(150deg, #3a3a3d, #202022 52%, #151516);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 40px rgba(0, 0, 0, 0.5);
   animation: nv-float 4.8s ease-in-out infinite;
 }
 
@@ -1203,7 +1203,7 @@ button[data-tv-focusable="true"]:active {
   width: 5px;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(180deg, #64d2ff, #0a84ff);
+  background: linear-gradient(180deg, #d6d6da, #7a7a80);
   transform-origin: bottom;
   animation: nv-eq 0.9s ease-in-out infinite;
 }
@@ -1229,8 +1229,8 @@ button[data-tv-focusable="true"]:active {
   padding: 16px 20px 18px;
   border-radius: 22px;
   border: 1px solid var(--nv-stroke-strong);
-  background: linear-gradient(160deg, rgba(36, 36, 44, 0.88), rgba(13, 13, 17, 0.95));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 24px 50px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(160deg, #202022, #111112);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 38px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(20px);
 }
 
@@ -1250,7 +1250,7 @@ button[data-tv-focusable="true"]:active {
   appearance: none;
   -webkit-appearance: none;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4ea8ff var(--fill, 0%), rgba(255, 255, 255, 0.14) var(--fill, 0%));
+  background: linear-gradient(90deg, #c4c4c9 var(--fill, 0%), rgba(255, 255, 255, 0.13) var(--fill, 0%));
   outline: none;
   border: none;
 }
@@ -1260,13 +1260,13 @@ button[data-tv-focusable="true"]:active {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(10, 132, 255, 0.22);
+  background: #e6e6ea;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 4px rgba(200, 200, 206, 0.16);
   cursor: pointer;
 }
 
 .nv-range:focus {
-  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.3);
+  box-shadow: 0 0 0 4px rgba(200, 200, 206, 0.2);
 }
 
 .nv-dock-controls {
@@ -1296,10 +1296,10 @@ button[data-tv-focusable="true"]:active {
   min-width: 108px;
   height: 50px;
   border-radius: 16px;
-  border-color: rgba(255, 255, 255, 0.22);
-  background: linear-gradient(160deg, #2f8fff, #0a84ff 45%, #0757c4);
+  border-color: rgba(255, 255, 255, 0.2);
+  background: linear-gradient(160deg, #4c4c50, #2b2b2e 48%, #19191a);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 24px rgba(10, 132, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 18px rgba(0, 0, 0, 0.4);
   font-size: 13.5px;
 }
 
@@ -1317,8 +1317,8 @@ button[data-tv-focusable="true"]:active {
   align-items: flex-end;
   justify-content: center;
   padding: 26px 26px 42px;
-  background: radial-gradient(800px 420px at 50% 100%, rgba(10, 40, 90, 0.34), transparent 70%),
-    rgba(0, 0, 0, 0.52);
+  background: radial-gradient(800px 420px at 50% 100%, rgba(255, 255, 255, 0.035), transparent 70%),
+    rgba(0, 0, 0, 0.58);
   backdrop-filter: blur(7px);
 }
 
@@ -1328,10 +1328,10 @@ button[data-tv-focusable="true"]:active {
   display: flex;
   flex-direction: column;
   border-radius: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: linear-gradient(160deg, rgba(42, 44, 54, 0.92), rgba(15, 15, 20, 0.96) 44%, rgba(8, 8, 11, 0.98));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.5),
-    0 40px 100px rgba(0, 0, 0, 0.68), 0 0 70px rgba(10, 132, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(160deg, #222224 0%, #151516 44%, #0e0e0f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 34px 80px rgba(0, 0, 0, 0.68);
   backdrop-filter: blur(30px) saturate(150%);
   animation: nv-panel-in 0.4s var(--nv-spring) both;
   overflow: hidden;
@@ -1354,9 +1354,9 @@ button[data-tv-focusable="true"]:active {
   height: 38px;
   flex: 0 0 38px;
   border-radius: 13px;
-  background: linear-gradient(150deg, #64d2ff, #0a84ff 46%, #5e5ce6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 22px rgba(10, 132, 255, 0.4);
-  color: #fff;
+  background: linear-gradient(150deg, #c9c9ce, #7e7e84 48%, #3c3c3f);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 16px rgba(0, 0, 0, 0.45);
+  color: #0b0b0c;
 }
 
 .nv-assistant-orb.listening {
@@ -1404,9 +1404,9 @@ button[data-tv-focusable="true"]:active {
 .nv-msg.user {
   align-self: flex-end;
   border-bottom-right-radius: 6px;
-  background: linear-gradient(150deg, rgba(10, 132, 255, 0.9), rgba(6, 82, 190, 0.92));
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 10px 24px rgba(10, 132, 255, 0.22);
+  background: linear-gradient(150deg, #3e3e41, #27272a);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
 }
 
 .nv-msg-label {
@@ -1416,11 +1416,11 @@ button[data-tv-focusable="true"]:active {
   margin-top: 7px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(10, 132, 255, 0.18);
-  border: 1px solid rgba(120, 190, 255, 0.26);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 10.5px;
   font-weight: 600;
-  color: #b9dcff;
+  color: #d9d9dd;
 }
 
 .nv-assistant-quick {
@@ -1457,17 +1457,17 @@ button[data-tv-focusable="true"]:active {
   min-width: 132px;
   padding: 0 18px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: linear-gradient(160deg, #ff6257, #ff3b30 46%, #b91c1c);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: linear-gradient(160deg, #4c4c50, #2b2b2e 48%, #19191a);
   color: #fff;
   font-size: 13px;
   font-weight: 660;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 24px rgba(255, 59, 48, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 18px rgba(0, 0, 0, 0.4);
 }
 
 .nv-mic-btn.listening {
-  background: linear-gradient(160deg, #30d158, #1a9e3e 48%, #0e6b29);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 0 0 rgba(48, 209, 88, 0.5);
+  background: linear-gradient(160deg, #8c8c92, #55555a 48%, #343437);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 0 rgba(200, 200, 206, 0.35);
   animation: nv-pulse-ring 1.3s ease-out infinite;
 }
 
@@ -1479,9 +1479,9 @@ button[data-tv-focusable="true"]:active {
   transform: translateX(-50%);
   padding: 11px 18px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(20, 20, 26, 0.92);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(22, 22, 24, 0.95);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(18px);
   font-size: 12.5px;
   font-weight: 560;

@@ -632,7 +632,7 @@ private fun YilmazTubeScreen(
     AndroidView(
         modifier = Modifier
             .fillMaxSize()
-            .background(ComposeColor(0xFF050506)),
+            .background(ComposeColor(0xFF0A0A0B)),
         factory = { context ->
             val root = FrameLayout(context).apply {
                 setBackgroundColor(Color.parseColor("#050506"))

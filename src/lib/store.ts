@@ -37,12 +37,12 @@ export interface UserProfile extends UserAccount {
 }
 
 export const ACCENT_GRADIENTS: string[] = [
-  'linear-gradient(135deg, #ff453a 0%, #7f1d1d 55%, #1c1c1e 100%)',
-  'linear-gradient(135deg, #0a84ff 0%, #1e3a8a 55%, #101014 100%)',
-  'linear-gradient(135deg, #bf5af2 0%, #4c1d95 55%, #101014 100%)',
-  'linear-gradient(135deg, #30d158 0%, #14532d 55%, #101014 100%)',
-  'linear-gradient(135deg, #ff9f0a 0%, #7c2d12 55%, #101014 100%)',
-  'linear-gradient(135deg, #64d2ff 0%, #0e7490 55%, #101014 100%)',
+  'linear-gradient(135deg, #6e6e73 0%, #2e2e31 55%, #111112 100%)',
+  'linear-gradient(135deg, #4c4c50 0%, #262628 55%, #0e0e0f 100%)',
+  'linear-gradient(135deg, #7c7c82 0%, #343438 55%, #121213 100%)',
+  'linear-gradient(135deg, #59595d 0%, #212123 55%, #0d0d0e 100%)',
+  'linear-gradient(135deg, #68686c 0%, #303033 55%, #111112 100%)',
+  'linear-gradient(135deg, #525256 0%, #272729 55%, #0f0f10 100%)',
 ];
 
 export function pickAccent(seed: string): string {
@@ -140,11 +140,11 @@ export const DEMO_MEDIA: MediaItem[] = [
 export const DEFAULT_USER: UserProfile = {
   id: 'user-host',
   name: 'Ana Kullanıcı',
-  color: '#0a84ff',
+  color: '#9a9aa0',
   signedInAt: new Date().toISOString(),
 };
 
-export const USER_COLORS = ['#0a84ff', '#bf5af2', '#ff453a', '#30d158', '#ff9f0a', '#64d2ff'];
+export const USER_COLORS = ['#8e8e93', '#a1a1a6', '#6e6e73', '#b4b4b9', '#7c7c82', '#9a9aa0'];
 
 export function loadStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;

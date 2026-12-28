@@ -108,7 +108,7 @@ async function createWindow() {
     minWidth: 800,
     minHeight: 540,
     title: 'YILMAZTUBE',
-    backgroundColor: '#050506',
+    backgroundColor: '#0A0A0B',
     icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
