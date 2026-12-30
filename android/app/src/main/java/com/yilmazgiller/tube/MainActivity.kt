@@ -320,6 +320,17 @@ class MainActivity : ComponentActivity() {
                             view.clearHistory()
                             clearHistoryOnAppLoad = false
                         }
+                        youtubeTvExtensionManager.installDefaultInjectedExtensions { statuses ->
+                            runOnUiThread {
+                                if (appPageActive) {
+                                    webView?.evaluateJavascript(
+                                        "window.__novaInjectedChromeExtensionsStatusUpdate?.($statuses);" +
+                                            "window.__novaInjectedChromeExtensionsUpdate?.($statuses);",
+                                        null
+                                    )
+                                }
+                            }
+                        }
                     },
                     onYoutubePageLoaded = { view, url ->
                         youtubeTvExtensionManager.injectInto(view, url)
@@ -1054,6 +1065,16 @@ private fun YilmazTubeScreen(
                         view: WebView,
                         request: WebResourceRequest
                     ): WebResourceResponse? {
+                        if (youtubeTvExtensionManager.shouldBlockYouTubeAdRequest(request.url)) {
+                            return WebResourceResponse(
+                                "text/plain",
+                                "UTF-8",
+                                204,
+                                "No Content",
+                                emptyMap(),
+                                java.io.ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
                         return assetLoader.shouldInterceptRequest(request.url)
                     }
 

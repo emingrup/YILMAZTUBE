@@ -14,6 +14,7 @@ export interface ChromeStoreExtensionStatus {
   supported: boolean;
   enabled: boolean;
   installed: boolean;
+  busy?: boolean;
   version: string | null;
   permissions: string[];
   hostPermissions: string[];

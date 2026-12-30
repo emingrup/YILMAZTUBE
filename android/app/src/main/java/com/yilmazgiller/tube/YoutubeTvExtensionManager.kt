@@ -152,6 +152,9 @@ internal class YoutubeTvExtensionManager(context: Context) {
         INJECTED_EXTENSIONS.forEach { definition ->
             val root = injectedExtensionRoot(definition.id)
             val manifest = readManifestOrNull(root)
+            val busy = synchronized(installLock) {
+                definition.id in installingInjectedExtensions
+            }
             put(
                 JSONObject()
                     .put("id", definition.id)
@@ -159,17 +162,48 @@ internal class YoutubeTvExtensionManager(context: Context) {
                     .put("description", "Yalnızca eşleşen YouTube içerik betikleri enjekte edilir.")
                     .put("supported", true)
                     .put("installed", manifest != null)
+                    .put("busy", busy)
                     .put(
                         "enabled",
                         manifest != null &&
                             preferences.getBoolean(injectedEnabledKey(definition.id), false)
                     )
-                    .put("version", manifest?.optString("version")?.takeIf { it.isNotBlank() })
+                    .put(
+                        "version",
+                        manifest?.optString("version")?.takeIf { it.isNotBlank() }
+                            ?: JSONObject.NULL
+                    )
                     .put("permissions", JSONArray())
                     .put("hostPermissions", JSONArray().put("YouTube sayfaları"))
                     .put("error", injectedErrors[definition.id] ?: JSONObject.NULL)
             )
         }
+    }
+
+    fun installDefaultInjectedExtensions(onComplete: (JSONArray) -> Unit): Boolean {
+        synchronized(installLock) {
+            if (preferences.getBoolean("default_injected_extensions_seeded", false)) return false
+            preferences.edit().putBoolean("default_injected_extensions_seeded", true).apply()
+        }
+
+        val missing = INJECTED_EXTENSIONS.filter {
+            readManifestOrNull(injectedExtensionRoot(it.id)) == null
+        }
+        if (missing.isEmpty()) {
+            onComplete(injectedExtensionsStatus())
+            return true
+        }
+
+        val remaining = java.util.concurrent.atomic.AtomicInteger(missing.size)
+        missing.forEach { definition ->
+            val started = installInjectedExtension(definition.id) {
+                if (remaining.decrementAndGet() == 0) onComplete(injectedExtensionsStatus())
+            }
+            if (!started && remaining.decrementAndGet() == 0) {
+                onComplete(injectedExtensionsStatus())
+            }
+        }
+        return true
     }
 
     fun installInjectedExtension(extensionId: String, onComplete: (JSONArray) -> Unit): Boolean {
@@ -253,6 +287,39 @@ internal class YoutubeTvExtensionManager(context: Context) {
             injectedErrors.remove(extensionId)
         }
         return injectedExtensionsStatus()
+    }
+
+    fun shouldBlockYouTubeAdRequest(url: android.net.Uri): Boolean {
+        if (
+            !preferences.getBoolean(injectedEnabledKey(ADBLOCK_YOUTUBE_ID), false) ||
+            !injectedExtensionRoot(ADBLOCK_YOUTUBE_ID).resolve("manifest.json").isFile
+        ) {
+            return false
+        }
+        val host = url.host?.lowercase() ?: return false
+        val path = url.path.orEmpty()
+        val isYouTubeHost = host == "youtube.com" || host.endsWith(".youtube.com")
+        val isVideoHost = host == "googlevideo.com" || host.endsWith(".googlevideo.com")
+        return when {
+            isYouTubeHost && path.startsWith("/pagead/") -> true
+            isYouTubeHost && path == "/youtubei/v1/player/ad_break" -> true
+            host == "www.youtube.com" && path.startsWith("/get_midroll_") -> true
+            isYouTubeHost &&
+                path == "/get_video_info" &&
+                url.toString().contains("adunit", ignoreCase = true) -> true
+            (host == "googleads.g.doubleclick.net" ||
+                host == "googlesyndication.com" ||
+                host.endsWith(".googlesyndication.com") ||
+                host == "doubleclick.com" ||
+                host.endsWith(".doubleclick.com")) -> true
+            host == "google.com" && path.startsWith("/pagead/") -> true
+            isVideoHost &&
+                path == "/initplayback" &&
+                url.getQueryParameter("source") == "youtube" &&
+                url.getQueryParameter("c") == "TVHTML5" &&
+                "oad" in url.queryParameterNames -> true
+            else -> false
+        }
     }
 
     fun injectInto(webView: WebView, pageUrl: String?) {
@@ -377,6 +444,11 @@ internal class YoutubeTvExtensionManager(context: Context) {
             } else {
                 ""
             }
+            val adBlockFallback = if (definition.id == ADBLOCK_YOUTUBE_ID) {
+                buildYouTubeAdBlockFallbackScript()
+            } else {
+                ""
+            }
             """
                 (() => {
                   const host = location.hostname.toLowerCase();
@@ -391,6 +463,7 @@ internal class YoutubeTvExtensionManager(context: Context) {
                   } catch (error) {
                     console.error('YILMAZTUBE ${definition.name} içerik betiği hata verdi.', error);
                   }
+                  $adBlockFallback
                 })();
             """.trimIndent()
         }
@@ -399,6 +472,120 @@ internal class YoutubeTvExtensionManager(context: Context) {
         if (webView != null) webView.evaluateJavascript(combined, null)
         return combined
     }
+
+    private fun buildYouTubeAdBlockFallbackScript(): String = """
+            (() => {
+              if (window.__yilmazYouTubeAdBlockFallback) return;
+              window.__yilmazYouTubeAdBlockFallback = true;
+
+              const stripAds = (value) => {
+                if (!value || typeof value !== 'object') return value;
+                if (Array.isArray(value)) {
+                  for (const item of value) stripAds(item);
+                  return value;
+                }
+                delete value.adPlacements;
+                delete value.adSlots;
+                delete value.playerAds;
+                delete value.adBreakParams;
+                if (value.playerResponse) stripAds(value.playerResponse);
+                return value;
+              };
+
+              const installPlayerResponseHook = () => {
+                let response = stripAds(window.ytInitialPlayerResponse);
+                try {
+                  Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                    configurable: true,
+                    get: () => response,
+                    set: (value) => { response = stripAds(value); }
+                  });
+                } catch (_) {}
+              };
+              installPlayerResponseHook();
+
+              const originalFetch = window.fetch;
+              if (typeof originalFetch === 'function') {
+                window.fetch = function (...args) {
+                  const requestUrl = String(args[0]?.url || args[0] || '');
+                  return originalFetch.apply(this, args).then((response) => {
+                    if (!requestUrl.includes('/youtubei/v1/player')) return response;
+                    return response.clone().json().then((payload) => {
+                      stripAds(payload);
+                      return new Response(JSON.stringify(payload), {
+                        status: response.status,
+                        statusText: response.statusText,
+                        headers: { 'Content-Type': 'application/json' }
+                      });
+                    }).catch(() => response);
+                  });
+                };
+              }
+
+              const adSelectors = [
+                'ytd-ad-slot-renderer',
+                'ytd-promoted-sparkles-web-renderer',
+                '#masthead-ad',
+                '#player-ads',
+                '.video-ads',
+                '.ytp-ad-module',
+                '.ytp-ad-overlay-container',
+                '.ytp-ad-player-overlay',
+                'ad-badge-view-model',
+                '[class*="ytlr-advertisement"]',
+                '[class*="ytlr-ad-slot"]',
+                '[class*="ad-countdown"]',
+                '[class*="ad-timer"]',
+                '[class*="ad-skip"]',
+                '[class*="skip-ad"]',
+                '[aria-label*="ad countdown" i]',
+                '[aria-label*="atla" i]'
+              ];
+              const hideAds = (root) => {
+                for (const selector of adSelectors) {
+                  try {
+                    if (root.matches?.(selector)) root.remove();
+                    root.querySelectorAll(selector).forEach((element) => element.remove());
+                  } catch (_) {}
+                }
+                for (const button of root.querySelectorAll('button')) {
+                  const label = (button.getAttribute('aria-label') || button.textContent || '')
+                    .trim().toLowerCase();
+                  if (!label.includes('skip') && !label.includes('atla')) continue;
+                  if (!button.disabled && button.getAttribute('aria-disabled') !== 'true') {
+                    button.click();
+                  }
+                  button.style.setProperty('display', 'none', 'important');
+                }
+              };
+              const observeRoot = (root) => {
+                if (!root || root.__yilmazAdBlockObserved) return;
+                try { root.__yilmazAdBlockObserved = true; } catch (_) {}
+                hideAds(root);
+                let cleanupTimer = 0;
+                new MutationObserver((records) => {
+                  for (const record of records) {
+                    for (const node of record.addedNodes) {
+                      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                      hideAds(node);
+                      if (node.shadowRoot) observeRoot(node.shadowRoot);
+                      node.querySelectorAll('*').forEach((element) => {
+                        if (element.shadowRoot) observeRoot(element.shadowRoot);
+                      });
+                    }
+                  }
+                  if (!cleanupTimer) {
+                    cleanupTimer = window.setTimeout(() => {
+                      cleanupTimer = 0;
+                      hideAds(root);
+                    }, 120);
+                  }
+                }).observe(root, { childList: true, subtree: true });
+              };
+              if (document.documentElement) observeRoot(document.documentElement);
+              else document.addEventListener('DOMContentLoaded', () => observeRoot(document.documentElement), { once: true });
+            })();
+        """.trimIndent()
 
     private fun buildAdblockCompatibilityShim(root: File, extensionId: String): String {
         val resources = JSONObject()

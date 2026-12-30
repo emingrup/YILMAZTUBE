@@ -39,6 +39,7 @@ import {
   removeNativeYoutubeTvExtension,
   setNativeInjectedChromeExtensionEnabled,
   setNativeYoutubeTvExtensionEnabled,
+  subscribeToNativeInjectedChromeExtensionsStatus,
 } from '../../lib/nativeVoiceBridge';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
 import type { DownloadFormat, ThemeName, VideoQuality, VoiceStyle } from '../../types';
@@ -197,6 +198,11 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
   useEffect(() => {
     if (!desktopExtensionBridge && !nativeInjectedExtensionSupported) return;
     let active = true;
+    const unsubscribe = nativeInjectedExtensionSupported
+      ? subscribeToNativeInjectedChromeExtensionsStatus((statuses) => {
+          if (active) setStoreExtensionStatuses(statuses);
+        })
+      : () => {};
     const statuses = desktopExtensionBridge
       ? desktopExtensionBridge.getChromeStoreExtensionsStatus()
       : Promise.resolve().then(getNativeInjectedChromeExtensionsStatus);
@@ -211,6 +217,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
       });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [desktopExtensionBridge, nativeInjectedExtensionSupported]);
 
@@ -716,8 +723,9 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           </p>
           {nativeInjectedExtensionSupported ? (
             <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
-              Android’de bu üç uzantının YouTube ile eşleşen içerik betikleri enjekte edilir; Chrome
-              arka plan servisleri ve ağ-kural API’leri WebView’de çalışmaz.
+              Android’de bu üç uzantı ilk açılışta otomatik yüklenir. Adblock for YouTube için
+              bilinen YouTube reklam istekleri uygulama içinde engellenir ve reklam yerleşimleri
+              temizlenir; Chrome arka plan servisleri WebView’de çalışmaz.
             </p>
           ) : !desktopExtensionBridge ? (
             <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
@@ -728,7 +736,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
             {CHROME_STORE_EXTENSION_CATALOG.map((extension) => {
               const status = storeExtensionStatuses.find((item) => item.id === extension.id);
-              const busy = storeExtensionBusyId === extension.id;
+              const busy = storeExtensionBusyId === extension.id || Boolean(status?.busy);
               return (
                 <div className="nv-setting-row" key={extension.id} style={{ alignItems: 'flex-start' }}>
                   <div style={{ display: 'flex', gap: 13, alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
@@ -772,7 +780,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
                           <Switch
                             on={status.enabled}
                             label={`${extension.name} uzantısını etkinleştir`}
-                            disabled={Boolean(storeExtensionBusyId)}
+                            disabled={Boolean(storeExtensionBusyId) || busy}
                             onToggle={() =>
                               void runStoreExtensionAction(
                                 extension.id,
@@ -795,7 +803,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
                             type="button"
                             data-tv-focusable="true"
                             className="nv-btn"
-                            disabled={Boolean(storeExtensionBusyId)}
+                            disabled={Boolean(storeExtensionBusyId) || busy}
                             onClick={() =>
                               void runStoreExtensionAction(
                                 extension.id,
@@ -815,7 +823,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
                           type="button"
                           data-tv-focusable="true"
                           className="nv-btn nv-btn-primary"
-                          disabled={Boolean(storeExtensionBusyId)}
+                          disabled={Boolean(storeExtensionBusyId) || busy}
                           onClick={() =>
                             void runStoreExtensionAction(
                               extension.id,

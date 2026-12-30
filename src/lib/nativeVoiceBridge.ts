@@ -40,6 +40,9 @@ type BridgeWindow = Window & {
   __novaNativeVoiceEvent?: (event: NativeVoiceEvent) => void;
   __novaYoutubeTvExtensionUpdate?: (status: ChromeExtensionStatus) => void;
   __novaInjectedChromeExtensionsUpdate?: (statuses: ChromeStoreExtensionStatus[]) => void;
+  __novaInjectedChromeExtensionsStatusUpdate?: (
+    statuses: ChromeStoreExtensionStatus[]
+  ) => void;
   __novaTriggerRemoteVoice?: () => void;
   __novaBack?: () => boolean;
 };
@@ -210,6 +213,19 @@ export function getNativeInjectedChromeExtensionsStatus(): ChromeStoreExtensionS
   return JSON.parse(
     win.NovaNative.getInjectedChromeExtensionsStatus()
   ) as ChromeStoreExtensionStatus[];
+}
+
+export function subscribeToNativeInjectedChromeExtensionsStatus(
+  listener: (statuses: ChromeStoreExtensionStatus[]) => void
+): () => void {
+  const win = getBridgeWindow();
+  if (!win) return () => {};
+  win.__novaInjectedChromeExtensionsStatusUpdate = listener;
+  return () => {
+    if (win.__novaInjectedChromeExtensionsStatusUpdate === listener) {
+      delete win.__novaInjectedChromeExtensionsStatusUpdate;
+    }
+  };
 }
 
 export function installNativeInjectedChromeExtension(
