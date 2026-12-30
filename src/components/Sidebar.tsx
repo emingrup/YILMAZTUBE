@@ -5,6 +5,7 @@ import {
   Home,
   LibraryBig,
   MonitorPlay,
+  Puzzle,
   Settings2,
   SlidersHorizontal,
   Sparkles,
@@ -41,6 +42,7 @@ const SETTINGS_CHILDREN: ChildItem[] = [
   { key: 'general', label: 'Genel', icon: SlidersHorizontal },
   { key: 'player', label: 'Oynatıcı', icon: MonitorPlay },
   { key: 'assistant', label: 'Asistan', icon: Sparkles },
+  { key: 'extensions', label: 'Uzantılar', icon: Puzzle },
   { key: 'users', label: 'Kullanıcılar', icon: Users },
 ];
 

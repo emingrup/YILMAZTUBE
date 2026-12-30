@@ -9,9 +9,12 @@ import {
   Monitor,
   MonitorPlay,
   Palette,
+  Plus,
+  Puzzle,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -19,6 +22,10 @@ import type { PlayerSettings } from '../../lib/store';
 import { qualityLabel } from '../../lib/store';
 import type { SettingsTab } from '../../lib/nav';
 import { SETTINGS_TITLES } from '../../lib/nav';
+import type {
+  ChromeExtensionStatus,
+  DesktopExtensionBridge,
+} from '../../lib/desktopExtensions';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
 import type { DownloadFormat, ThemeName, VideoQuality, VoiceStyle } from '../../types';
 
@@ -53,13 +60,24 @@ function Row({ icon, title, children }: RowProps) {
   );
 }
 
-function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
+function Switch({
+  on,
+  label,
+  onToggle,
+  disabled = false,
+}: {
+  on: boolean;
+  label: string;
+  onToggle: () => void;
+  disabled?: boolean;
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
+      disabled={disabled}
       data-tv-focusable="true"
       className={`nv-switch ${on ? 'on' : ''}`}
       onClick={onToggle}
@@ -107,6 +125,7 @@ const TAB_ICONS: Record<SettingsTab, ReactNode> = {
   general: <SlidersHorizontal size={15} />,
   player: <MonitorPlay size={15} />,
   assistant: <Sparkles size={15} />,
+  extensions: <Puzzle size={15} />,
   users: <Users size={15} />,
 };
 
@@ -114,10 +133,56 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
   const activeWakeWord = sanitizeWakeWord(settings.wakeWord);
   const [wakeDraft, setWakeDraft] = useState(activeWakeWord);
   const [wakeSavedNotice, setWakeSavedNotice] = useState(false);
+  const [chromeExtensionStatus, setChromeExtensionStatus] = useState<ChromeExtensionStatus>({
+    supported: false,
+    enabled: false,
+    installed: false,
+    name: null,
+    version: null,
+    error: null,
+  });
+  const [chromeExtensionBusy, setChromeExtensionBusy] = useState(false);
+  const [chromeExtensionError, setChromeExtensionError] = useState<string | null>(null);
+  const [desktopExtensionBridge] = useState(() =>
+    typeof window === 'undefined' ? undefined : window.yilmazTubeDesktop
+  );
 
   useEffect(() => {
     setWakeDraft(activeWakeWord);
   }, [activeWakeWord]);
+
+  useEffect(() => {
+    if (!desktopExtensionBridge) return;
+    let active = true;
+    void desktopExtensionBridge
+      .getChromeExtensionStatus()
+      .then((status) => {
+        if (active) setChromeExtensionStatus(status);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setChromeExtensionError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [desktopExtensionBridge]);
+
+  const runChromeExtensionAction = async (
+    action: (bridge: DesktopExtensionBridge) => Promise<ChromeExtensionStatus>
+  ) => {
+    if (!desktopExtensionBridge || chromeExtensionBusy) return;
+    setChromeExtensionBusy(true);
+    setChromeExtensionError(null);
+    try {
+      setChromeExtensionStatus(await action(desktopExtensionBridge));
+    } catch (error) {
+      setChromeExtensionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setChromeExtensionBusy(false);
+    }
+  };
 
   const applyWakeWord = (candidate: string) => {
     const clean = sanitizeWakeWord(candidate);
@@ -430,6 +495,89 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
               />
             </Row>
           </div>
+        </section>
+      ) : null}
+
+      {activeTab === 'extensions' ? (
+        <section className="nv-card nv-opt-card" aria-label="Chrome uzantıları">
+          <div className="nv-opt-head">
+            <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+              <Puzzle size={17} />
+            </span>
+            <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+              Chrome uzantıları
+            </div>
+            <span className="nv-opt-status">
+              {!chromeExtensionStatus.supported
+                ? 'Bu platformda desteklenmiyor'
+                : chromeExtensionStatus.enabled
+                  ? 'Etkin'
+                  : chromeExtensionStatus.installed
+                    ? 'Kapalı'
+                    : 'Uzantı eklenmedi'}
+            </span>
+            <Switch
+              on={chromeExtensionStatus.enabled}
+              label="Chrome uzantılarını etkinleştir"
+              disabled={
+                !chromeExtensionStatus.supported ||
+                !chromeExtensionStatus.installed ||
+                chromeExtensionBusy
+              }
+              onToggle={() =>
+                void runChromeExtensionAction((bridge) =>
+                  bridge.setChromeExtensionEnabled(!chromeExtensionStatus.enabled)
+                )
+              }
+            />
+          </div>
+          <p style={{ color: 'var(--nv-muted)', margin: '12px 0 0' }}>
+            Masaüstü uygulamasında, seçtiğiniz Manifest V3 uzantı klasörünü yükler. Uzantılar uygulama
+            içeriğine ve manifestlerinde izin verilen verilere erişebilir; yalnızca güvendiğiniz uzantıları ekleyin.
+          </p>
+          {!chromeExtensionStatus.supported ? (
+            <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
+              Chrome uzantıları Electron masaüstü sürümünde kullanılabilir; Android WebView ve tarayıcı önizlemesi
+              uzantı yüklemeyi desteklemez.
+            </p>
+          ) : (
+            <div className="nv-row" style={{ justifyContent: 'flex-start', marginTop: 14 }}>
+              <button
+                type="button"
+                data-tv-focusable="true"
+                className="nv-btn nv-btn-primary"
+                disabled={chromeExtensionBusy}
+                onClick={() =>
+                  void runChromeExtensionAction((bridge) => bridge.chooseChromeExtension())
+                }
+              >
+                <Plus size={15} /> Uzantı klasörü ekle
+              </button>
+              {chromeExtensionStatus.installed ? (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  className="nv-btn"
+                  disabled={chromeExtensionBusy}
+                  onClick={() =>
+                    void runChromeExtensionAction((bridge) => bridge.removeChromeExtension())
+                  }
+                >
+                  <Trash2 size={15} /> Kaldır
+                </button>
+              ) : null}
+            </div>
+          )}
+          {chromeExtensionStatus.name ? (
+            <p style={{ color: 'var(--nv-muted)', margin: '12px 0 0' }}>
+              {chromeExtensionStatus.name} · v{chromeExtensionStatus.version}
+            </p>
+          ) : null}
+          {chromeExtensionError || chromeExtensionStatus.error ? (
+            <p role="alert" style={{ color: 'var(--nv-accent-light)', margin: '10px 0 0' }}>
+              {chromeExtensionError ?? chromeExtensionStatus.error}
+            </p>
+          ) : null}
         </section>
       ) : null}
     </div>
