@@ -116,6 +116,16 @@ class MainActivity : ComponentActivity() {
         KeyEvent.KEYCODE_F4
     )
 
+    private val youtubeTvNavigationKeyCodes = setOf(
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_CENTER,
+        KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER
+    )
+
     private val voiceIntentActions = setOf(
         Intent.ACTION_SEARCH,
         Intent.ACTION_VOICE_COMMAND,
@@ -268,6 +278,13 @@ class MainActivity : ComponentActivity() {
         if (event.keyCode in remoteMicKeyCodes) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 triggerRemoteVoiceInApp()
+            }
+            return true
+        }
+        if (youtubeTvPageOpen && event.keyCode in youtubeTvNavigationKeyCodes) {
+            webView?.let { view ->
+                if (!view.hasFocus()) view.requestFocus()
+                view.dispatchKeyEvent(event)
             }
             return true
         }
