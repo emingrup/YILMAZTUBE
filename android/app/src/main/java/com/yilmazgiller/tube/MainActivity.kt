@@ -62,6 +62,33 @@ class MainActivity : ComponentActivity() {
         private const val KEY_SPLASH_DURATION = "splash_duration_ms"
         private const val DEFAULT_SPLASH_DURATION = 2000
         private const val APP_ENTRY_URL = "https://appassets.androidplatform.net/index.html"
+        const val YOUTUBE_TV_VIDEO_CAPTURE_SCRIPT = """
+            (() => {
+              if (window.__yilmazYoutubeVideoCaptureInstalled) return;
+              window.__yilmazYoutubeVideoCaptureInstalled = true;
+              let lastVideoId = null;
+              const captureVideo = () => {
+                if (!location.pathname.startsWith('/tv') || !window.NovaNative ||
+                    typeof window.NovaNative.openYoutubeVideo !== 'function') return;
+                const route = location.hash.slice(1);
+                const [path, query = ''] = route.split('?');
+                if (!/^\/?watch\/?$/.test(path)) {
+                  lastVideoId = null;
+                  return;
+                }
+                const videoId = new URLSearchParams(query).get('v');
+                if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId) || videoId === lastVideoId) return;
+                const title = (document.title || '').replace(/\s*-\s*YouTube$/i, '').trim().slice(0, 200);
+                if (window.NovaNative.openYoutubeVideo(videoId, title || 'YouTube video')) {
+                  lastVideoId = videoId;
+                }
+              };
+              window.addEventListener('hashchange', captureVideo);
+              window.addEventListener('yt-navigate-finish', captureVideo);
+              window.setInterval(captureVideo, 500);
+              captureVideo();
+            })();
+        """
     }
 
     private var webView: WebView? = null
@@ -70,7 +97,7 @@ class MainActivity : ComponentActivity() {
     private var pendingRemoteVoiceTrigger = false
     private var pageReady = false
     private var webOverlayOpen = false
-    private var youtubeTvPageOpen = false
+    @Volatile private var youtubeTvPageOpen = false
     private var clearHistoryOnAppLoad = false
     @Volatile private var appPageActive = false
     private var splashDurationMs = 2000
@@ -244,6 +271,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onYoutubeTvPageLoaded = { view, url ->
                         youtubeTvExtensionManager.injectInto(view, url)
+                        view.evaluateJavascript(YOUTUBE_TV_VIDEO_CAPTURE_SCRIPT, null)
                     },
                     onPageReady = {
                         pageLoaded = true
@@ -360,6 +388,38 @@ class MainActivity : ComponentActivity() {
             appPageActive = false
             runOnUiThread {
                 openYoutubeTvPage(uri.toString())
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun openYoutubeVideo(videoId: String, title: String): Boolean {
+            val currentUri = webView?.url?.let(Uri::parse) ?: return false
+            val currentHost = currentUri.host
+            if (
+                !youtubeTvPageOpen ||
+                appPageActive ||
+                currentUri.scheme != "https" ||
+                (currentHost != "youtube.com" && currentHost != "www.youtube.com") ||
+                currentUri.path != "/tv" ||
+                !videoId.matches(Regex("^[A-Za-z0-9_-]{11}$"))
+            ) {
+                return false
+            }
+
+            youtubeTvPageOpen = false
+            runOnUiThread {
+                val view = webView ?: return@runOnUiThread
+                webOverlayOpen = true
+                clearHistoryOnAppLoad = true
+                defaultWebViewUserAgent?.let { view.settings.userAgentString = it }
+                val appUrl = Uri.parse(APP_ENTRY_URL).buildUpon()
+                    .appendQueryParameter("youtubeVideoId", videoId)
+                    .appendQueryParameter("youtubeVideoTitle", title.take(200))
+                    .build()
+                view.loadUrl(appUrl.toString())
+                view.requestFocus()
+                hideSystemBars()
             }
             return true
         }

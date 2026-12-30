@@ -12,6 +12,7 @@ export interface MediaItem {
   addedAt: string;
   /** Object URL or remote URL for media opened during this session. */
   url?: string;
+  youtubeVideoId?: string;
 }
 
 export interface PlayerSettings extends EngineSettings {

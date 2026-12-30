@@ -454,6 +454,33 @@ export default function App() {
     [recordHistory]
   );
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const youtubeVideoId = params.get('youtubeVideoId');
+    if (!youtubeVideoId || !/^[\w-]{11}$/.test(youtubeVideoId)) return;
+
+    const title = params.get('youtubeVideoTitle')?.trim().slice(0, 200) || 'YouTube video';
+    params.delete('youtubeVideoId');
+    params.delete('youtubeVideoTitle');
+    const remainingSearch = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${window.location.hash}`
+    );
+
+    openItem({
+      id: `youtube-${youtubeVideoId}`,
+      title,
+      kind: 'video',
+      format: 'YouTube',
+      duration: '--:--',
+      accent: pickAccent(youtubeVideoId),
+      addedAt: new Date().toISOString(),
+      youtubeVideoId,
+    });
+  }, [openItem]);
+
   const closePlayer = useCallback(() => {
     setPlayerItem(null);
     if (document.fullscreenElement) {
