@@ -23,6 +23,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -358,6 +359,27 @@ class MainActivity : ComponentActivity() {
         fun exitApp(): Boolean {
             if (!appPageActive) return false
             runOnUiThread { finishAndRemoveTask() }
+            return true
+        }
+
+        @JavascriptInterface
+        fun openChromeWebStoreSearch(query: String): Boolean {
+            val cleanQuery = query.trim()
+            if (cleanQuery.isEmpty() || cleanQuery.length > 100 || !appPageActive) return false
+            val storeUri = Uri.parse(
+                "https://chromewebstore.google.com/search/${Uri.encode(cleanQuery)}"
+            )
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, storeUri))
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Google Web Store açılamadı: ${error.message ?: "Bilinmeyen hata"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
             return true
         }
 

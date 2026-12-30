@@ -12,6 +12,7 @@ import {
   Plus,
   Puzzle,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -26,6 +27,7 @@ import type {
   ChromeExtensionStatus,
   DesktopExtensionBridge,
 } from '../../lib/desktopExtensions';
+import { openNativeChromeWebStoreSearch } from '../../lib/nativeVoiceBridge';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
 import type { DownloadFormat, ThemeName, VideoQuality, VoiceStyle } from '../../types';
 
@@ -143,6 +145,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
   });
   const [chromeExtensionBusy, setChromeExtensionBusy] = useState(false);
   const [chromeExtensionError, setChromeExtensionError] = useState<string | null>(null);
+  const [storeSearchQuery, setStoreSearchQuery] = useState('');
   const [desktopExtensionBridge] = useState(() =>
     typeof window === 'undefined' ? undefined : window.yilmazTubeDesktop
   );
@@ -181,6 +184,30 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
       setChromeExtensionError(error instanceof Error ? error.message : String(error));
     } finally {
       setChromeExtensionBusy(false);
+    }
+  };
+
+  const handleChromeWebStoreSearch = async (event: FormEvent) => {
+    event.preventDefault();
+    const query = storeSearchQuery.trim();
+    if (!query) return;
+    if (query.length > 100) {
+      setChromeExtensionError('Arama terimi en fazla 100 karakter olabilir.');
+      return;
+    }
+
+    setChromeExtensionError(null);
+    try {
+      if (desktopExtensionBridge) {
+        await desktopExtensionBridge.searchChromeWebStore(query);
+        return;
+      }
+      if (openNativeChromeWebStoreSearch(query)) return;
+      const storeUrl = `https://chromewebstore.google.com/search/${encodeURIComponent(query)}`;
+      const openedWindow = window.open(storeUrl, '_blank', 'noopener,noreferrer');
+      if (!openedWindow) setChromeExtensionError('Google Web Store yeni pencerede açılamadı.');
+    } catch (error) {
+      setChromeExtensionError(error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -534,6 +561,34 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           <p style={{ color: 'var(--nv-muted)', margin: '12px 0 0' }}>
             Masaüstü uygulamasında, seçtiğiniz Manifest V3 uzantı klasörünü yükler. Uzantılar uygulama
             içeriğine ve manifestlerinde izin verilen verilere erişebilir; yalnızca güvendiğiniz uzantıları ekleyin.
+          </p>
+          <form
+            className="nv-row"
+            onSubmit={(event) => void handleChromeWebStoreSearch(event)}
+            style={{ justifyContent: 'flex-start', flexWrap: 'wrap', marginTop: 14 }}
+          >
+            <input
+              type="search"
+              data-tv-focusable="true"
+              className="nv-input"
+              value={storeSearchQuery}
+              maxLength={100}
+              onChange={(event) => setStoreSearchQuery(event.target.value)}
+              placeholder="Google Web Store'da uzantı ara"
+              aria-label="Google Web Store'da uzantı ara"
+            />
+            <button
+              type="submit"
+              data-tv-focusable="true"
+              className="nv-btn"
+              disabled={!storeSearchQuery.trim() || chromeExtensionBusy}
+            >
+              <Search size={15} /> Web Store'da ara
+            </button>
+          </form>
+          <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
+            Arama resmi Google Web Store'u açar. Uzantıyı uygulamaya yüklemek için, Web Store'dan ayrı olarak
+            açılmış bir Manifest V3 uzantı klasörü seçin; doğrudan mağaza kurulumu desteklenmez.
           </p>
           {!chromeExtensionStatus.supported ? (
             <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>

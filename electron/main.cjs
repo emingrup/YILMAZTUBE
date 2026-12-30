@@ -130,6 +130,15 @@ ipcMain.handle('chrome-extensions:get-status', (event) => {
   return getChromeExtensionStatus();
 });
 
+ipcMain.handle('chrome-extensions:search-store', async (event, query) => {
+  assertTrustedRenderer(event);
+  if (typeof query !== 'string' || !query.trim() || query.trim().length > 100) {
+    throw new TypeError('Arama terimi 1-100 karakter arasında olmalıdır.');
+  }
+  const searchUrl = `https://chromewebstore.google.com/search/${encodeURIComponent(query.trim())}`;
+  await shell.openExternal(searchUrl);
+});
+
 ipcMain.handle('chrome-extensions:choose', async (event) => {
   assertTrustedRenderer(event);
   if (!mainWindow) throw new Error('Uygulama penceresi hazır değil.');
