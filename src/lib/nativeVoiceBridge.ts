@@ -16,6 +16,7 @@ interface NovaNativeVoiceBridge {
 interface NovaNativeBridge {
   openYoutube(): boolean;
   openYoutubeTv(url: string): boolean;
+  openYoutubeWeb(url: string): boolean;
   getYoutubeTvExtensionStatus(): string;
   installYoutubeTvExtension(): boolean;
   setYoutubeTvExtensionEnabled(enabled: boolean): string;
@@ -107,6 +108,16 @@ export function openNativeYoutubeTv(url: string): boolean {
   if (!win?.NovaNative) return false;
   try {
     return Boolean(win.NovaNative.openYoutubeTv(url));
+  } catch {
+    return false;
+  }
+}
+
+export function openNativeYoutubeWeb(url: string): boolean {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return false;
+  try {
+    return Boolean(win.NovaNative.openYoutubeWeb(url));
   } catch {
     return false;
   }

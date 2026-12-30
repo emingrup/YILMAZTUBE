@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
     private var pendingRemoteVoiceTrigger = false
     private var pageReady = false
     private var webOverlayOpen = false
-    @Volatile private var youtubeTvPageOpen = false
+    @Volatile private var youtubePageOpen = false
     private var clearHistoryOnAppLoad = false
     @Volatile private var appPageActive = false
     private var splashDurationMs = 2000
@@ -236,9 +236,9 @@ class MainActivity : ComponentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     val view = webView
-                    if (view != null && youtubeTvPageOpen) {
+                    if (view != null && youtubePageOpen) {
                         if (customView != null) hideCustomFullscreenView()
-                        youtubeTvPageOpen = false
+                        youtubePageOpen = false
                         webOverlayOpen = true
                         clearHistoryOnAppLoad = true
                         defaultWebViewUserAgent?.let { view.settings.userAgentString = it }
@@ -309,19 +309,19 @@ class MainActivity : ComponentActivity() {
                         view.addJavascriptInterface(NativeBridge(), "NovaNative")
                         view.requestFocus()
                     },
-                    isYoutubeTvPageOpen = { youtubeTvPageOpen },
+                    isYoutubePageOpen = { youtubePageOpen },
                     onWebPageStarted = { url ->
                         appPageActive = url?.startsWith("https://appassets.androidplatform.net/") == true
                     },
                     onAppPageLoaded = { view ->
                         appPageActive = true
-                        youtubeTvPageOpen = false
+                        youtubePageOpen = false
                         if (clearHistoryOnAppLoad) {
                             view.clearHistory()
                             clearHistoryOnAppLoad = false
                         }
                     },
-                    onYoutubeTvPageLoaded = { view, url ->
+                    onYoutubePageLoaded = { view, url ->
                         youtubeTvExtensionManager.injectInto(view, url)
                         view.evaluateJavascript(YOUTUBE_PAGE_LAYOUT_SCRIPT, null)
                         view.evaluateJavascript(YOUTUBE_TV_VIDEO_CAPTURE_SCRIPT, null)
@@ -371,7 +371,7 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-        if (youtubeTvPageOpen && event.keyCode in youtubeTvNavigationKeyCodes) {
+        if (youtubePageOpen && event.keyCode in youtubeTvNavigationKeyCodes) {
             webView?.let { view ->
                 if (!view.hasFocus()) view.requestFocus()
                 view.dispatchKeyEvent(event)
@@ -418,7 +418,7 @@ class MainActivity : ComponentActivity() {
         fun openYoutube(): Boolean {
             runOnUiThread {
                 if (youtubeTvExtensionManager.status().optBoolean("enabled")) {
-                    openYoutubeTvPage("https://www.youtube.com/tv#/home")
+                    openYoutubePage("https://www.youtube.com/tv#/home", isTvPage = true)
                 } else {
                     launchYouTubeApp()
                 }
@@ -440,7 +440,26 @@ class MainActivity : ComponentActivity() {
             }
             appPageActive = false
             runOnUiThread {
-                openYoutubeTvPage(uri.toString())
+                openYoutubePage(uri.toString(), isTvPage = true)
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun openYoutubeWeb(url: String): Boolean {
+            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+            if (
+                uri.scheme != "https" ||
+                (uri.host != "youtube.com" && uri.host != "www.youtube.com") ||
+                uri.path != "/" ||
+                uri.getQueryParameter("app") != "desktop" ||
+                !appPageActive
+            ) {
+                return false
+            }
+            appPageActive = false
+            runOnUiThread {
+                openYoutubePage(uri.toString(), isTvPage = false)
             }
             return true
         }
@@ -450,7 +469,7 @@ class MainActivity : ComponentActivity() {
             val currentUri = webView?.url?.let(Uri::parse) ?: return false
             val currentHost = currentUri.host
             if (
-                !youtubeTvPageOpen ||
+                !youtubePageOpen ||
                 appPageActive ||
                 currentUri.scheme != "https" ||
                 (currentHost != "youtube.com" && currentHost != "www.youtube.com") ||
@@ -460,7 +479,7 @@ class MainActivity : ComponentActivity() {
                 return false
             }
 
-            youtubeTvPageOpen = false
+            youtubePageOpen = false
             runOnUiThread {
                 val view = webView ?: return@runOnUiThread
                 webOverlayOpen = true
@@ -527,16 +546,17 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        private fun openYoutubeTvPage(url: String) {
+        private fun openYoutubePage(url: String, isTvPage: Boolean) {
             val view = webView ?: return
             youtubeTvExtensionManager.configureDocumentStartScripts(view)
             appPageActive = false
-            view.settings.userAgentString = if (youtubeTvExtensionManager.status().optBoolean("enabled")) {
+            val useTvUserAgent = isTvPage && youtubeTvExtensionManager.status().optBoolean("enabled")
+            view.settings.userAgentString = if (useTvUserAgent) {
                 YoutubeTvExtensionManager.YOUTUBE_TV_USER_AGENT
             } else {
                 defaultWebViewUserAgent ?: view.settings.userAgentString
             }
-            youtubeTvPageOpen = true
+            youtubePageOpen = true
             webOverlayOpen = false
             view.loadUrl(url)
             view.requestFocus()
@@ -890,10 +910,10 @@ private fun SplashScreenImage() {
 private fun YilmazTubeScreen(
     appEntryUrl: String,
     onWebViewReady: (WebView) -> Unit,
-    isYoutubeTvPageOpen: () -> Boolean,
+    isYoutubePageOpen: () -> Boolean,
     onWebPageStarted: (String?) -> Unit,
     onAppPageLoaded: (WebView) -> Unit,
-    onYoutubeTvPageLoaded: (WebView, String?) -> Unit,
+    onYoutubePageLoaded: (WebView, String?) -> Unit,
     onPageReady: () -> Unit,
     onAttachContainer: (FrameLayout) -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
@@ -958,7 +978,7 @@ private fun YilmazTubeScreen(
                                     host.endsWith(".youtube-nocookie.com") ||
                                     host == "youtu.be"
                             if (
-                                isYoutubeTvPageOpen() &&
+                                isYoutubePageOpen() &&
                                 (isYoutubeHost ||
                                     host == "accounts.google.com" ||
                                     host == "consent.google.com" ||
@@ -1014,7 +1034,7 @@ private fun YilmazTubeScreen(
                             onAppPageLoaded(view)
                             onPageReady()
                         } else {
-                            onYoutubeTvPageLoaded(view, url)
+                            onYoutubePageLoaded(view, url)
                         }
                     }
                 }

@@ -695,6 +695,11 @@ button[data-tv-focusable="true"]:active {
   padding: 26px 34px 0;
 }
 
+.nv-app-home .nv-content {
+  padding-left: clamp(18px, 3vw, 48px);
+  padding-right: clamp(18px, 3vw, 48px);
+}
+
 .nv-header {
   display: flex;
   align-items: center;
@@ -1020,6 +1025,47 @@ button[data-tv-focusable="true"]:active {
   background: radial-gradient(560px 280px at 86% 8%, rgba(255, 255, 255, 0.1), transparent 68%),
     radial-gradient(420px 220px at 100% 100%, rgba(255, 0, 51, 0.2), transparent 72%),
     linear-gradient(150deg, #292929 0%, #181818 50%, #0e0e0e 100%);
+}
+
+.nv-home-youtube-card {
+  position: relative;
+  min-height: 252px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 8px;
+  background:
+    radial-gradient(560px 280px at 86% 8%, rgba(255, 255, 255, 0.1), transparent 68%),
+    radial-gradient(420px 220px at 100% 100%, rgba(255, 0, 51, 0.2), transparent 72%),
+    linear-gradient(150deg, #292929 0%, #181818 50%, #0e0e0e 100%);
+}
+
+.nv-home-youtube-action {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  padding: 20px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--nv-text);
+  text-align: center;
+}
+
+.nv-home-youtube-action + .nv-home-youtube-action {
+  border-left: 1px solid var(--nv-stroke-strong);
+}
+
+.nv-home-youtube-action:hover,
+.nv-home-youtube-action:focus-visible {
+  background: rgba(var(--nv-accent-rgb), 0.1);
+}
+
+.nv-home-youtube-action h2 {
+  margin: 0;
+  font-size: clamp(20px, 2.8vw, 36px);
+  font-weight: 780;
+  letter-spacing: 0.045em;
 }
 
 .nv-kicker {

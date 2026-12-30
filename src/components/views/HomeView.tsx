@@ -2,12 +2,10 @@ import {
   Clock3,
   History,
   LibraryBig,
-  Play,
   Settings2,
   Sparkles,
   Star,
   Users,
-  Youtube,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { SectionKey } from '../../lib/nav';
@@ -88,38 +86,30 @@ export function HomeView({
   return (
     <div className="nv-view">
       <div className="nv-hero">
-        <section className="nv-card nv-hero-main">
-          <span className="nv-kicker">
-            <Youtube size={13} /> YouTube · Android TV Box
-          </span>
-          <h2 className="nv-hero-title">YouTube TV</h2>
-          <div className="nv-hero-actions">
-            <button
-              type="button"
-              data-tv-focusable="true"
-              className="nv-btn nv-btn-danger"
-              onClick={onOpenYouTube}
-            >
-              <Play size={16} fill="currentColor" /> YouTube Aç
-            </button>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              className="nv-btn"
-              onClick={onOpenYouTubeWeb}
-            >
-              <Youtube size={16} /> Web TV
-            </button>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              className="nv-btn nv-btn-ghost"
-              onClick={onOpenAssistant}
-            >
-              <Sparkles size={16} /> Asistan
-            </button>
-          </div>
-        </section>
+        <div
+          className="nv-card nv-home-youtube-card"
+          role="group"
+          aria-label="YouTube oynatma seçenekleri"
+        >
+          <button
+            type="button"
+            data-tv-focusable="true"
+            className="nv-home-youtube-action"
+            aria-label="YouTube TV'yi aç"
+            onClick={onOpenYouTube}
+          >
+            <h2>YOUTUBE TV</h2>
+          </button>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            className="nv-home-youtube-action"
+            aria-label="Web TV'yi aç"
+            onClick={onOpenYouTubeWeb}
+          >
+            <h2>WEB TV</h2>
+          </button>
+        </div>
 
         <div className="nv-hero-side">
           <div className="nv-card nv-stat-card">

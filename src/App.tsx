@@ -20,6 +20,7 @@ import { speakGentleTurkish } from './lib/voiceSynthesis';
 import {
   exitNativeApp,
   openNativeYoutubeTv,
+  openNativeYoutubeWeb,
   registerOverlayBackHandler,
   registerRemoteVoiceTrigger,
   setNativeOverlayOpen,
@@ -414,8 +415,15 @@ export default function App() {
   }, [openYoutubeTv]);
 
   const openYoutubeWeb = useCallback(() => {
-    openYoutubeTv(YOUTUBE_TV_ROUTES.home ?? 'home');
-  }, [openYoutubeTv]);
+    const url = 'https://www.youtube.com/?app=desktop';
+    if (openNativeYoutubeWeb(url)) return;
+    try {
+      window.sessionStorage.setItem(YOUTUBE_TV_RETURN_KEY, 'true');
+    } catch {
+      // Session storage can be unavailable in restricted browser contexts.
+    }
+    window.location.assign(url);
+  }, []);
 
   /* ---------------- Player ---------------- */
   const recordHistory = useCallback(
@@ -1697,17 +1705,19 @@ export default function App() {
   const profileLockTarget = users.find((user) => user.id === pendingUserId) ?? activeUser;
 
   return (
-    <div className="nv-app" data-theme={settings.theme}>
-      <Sidebar
-        activeSection={activeSection}
-        settingsTab={settingsTab}
-        openMenu={openMenu}
-        menuLockEnabled={settings.menuLockEnabled}
-        locked={activeUserLocked}
-        onOpenMenu={setOpenMenu}
-        onSelectYouTubeChild={handleYouTubeChild}
-        onSelectSettingsChild={handleSettingsChild}
-      />
+    <div className={`nv-app ${activeSection === 'home' ? 'nv-app-home' : ''}`} data-theme={settings.theme}>
+      {activeSection !== 'home' ? (
+        <Sidebar
+          activeSection={activeSection}
+          settingsTab={settingsTab}
+          openMenu={openMenu}
+          menuLockEnabled={settings.menuLockEnabled}
+          locked={activeUserLocked}
+          onOpenMenu={setOpenMenu}
+          onSelectYouTubeChild={handleYouTubeChild}
+          onSelectSettingsChild={handleSettingsChild}
+        />
+      ) : null}
 
       <main className="nv-content" aria-hidden={activeUserLocked || undefined} inert={activeUserLocked}>
         <header className="nv-header">
