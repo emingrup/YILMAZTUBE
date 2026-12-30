@@ -27,6 +27,7 @@ export interface PlayerHandle {
   mute(on: boolean): void;
   toggleMute(): void;
   toggleFullscreen(): void;
+  requestPictureInPicture(): Promise<void>;
   isPlaying(): boolean;
   title(): string;
 }
@@ -145,6 +146,14 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
     }
   }, []);
 
+  const requestPictureInPicture = useCallback(async () => {
+    const video = mediaRef.current;
+    if (!(video instanceof HTMLVideoElement) || !document.pictureInPictureEnabled) {
+      throw new Error('Picture-in-picture is unavailable');
+    }
+    await video.requestPictureInPicture();
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -155,10 +164,11 @@ export const PlayerOverlay = forwardRef<PlayerHandle, PlayerOverlayProps>(functi
       mute,
       toggleMute,
       toggleFullscreen,
+      requestPictureInPicture,
       isPlaying: () => playing,
       title: () => item.title,
     }),
-    [togglePlay, play, pause, seekBy, mute, toggleMute, toggleFullscreen, playing, item.title]
+    [togglePlay, play, pause, seekBy, mute, toggleMute, toggleFullscreen, requestPictureInPicture, playing, item.title]
   );
 
   const onLoaded = () => {

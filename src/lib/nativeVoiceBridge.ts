@@ -13,6 +13,8 @@ interface NovaNativeVoiceBridge {
 
 interface NovaNativeBridge {
   openYoutube(): boolean;
+  openYoutubeTv(url: string): boolean;
+  exitApp(): boolean;
   setOverlayOpen(open: boolean): void;
   setSplashDuration(ms: number): void;
   getSplashDuration(): number;
@@ -23,7 +25,7 @@ type BridgeWindow = Window & {
   NovaNative?: NovaNativeBridge;
   __novaNativeVoiceEvent?: (event: NativeVoiceEvent) => void;
   __novaTriggerRemoteVoice?: () => void;
-  __novaBack?: () => void;
+  __novaBack?: () => boolean;
 };
 
 const listeners = new Set<(ev: NativeVoiceEvent) => void>();
@@ -93,6 +95,26 @@ export function openNativeYoutube(): boolean {
   }
 }
 
+export function openNativeYoutubeTv(url: string): boolean {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return false;
+  try {
+    return Boolean(win.NovaNative.openYoutubeTv(url));
+  } catch {
+    return false;
+  }
+}
+
+export function exitNativeApp(): boolean {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) return false;
+  try {
+    return Boolean(win.NovaNative.exitApp());
+  } catch {
+    return false;
+  }
+}
+
 export function setNativeSplashDuration(ms: number): void {
   const win = getBridgeWindow();
   if (!win?.NovaNative) return;
@@ -124,8 +146,8 @@ export function setNativeOverlayOpen(open: boolean): void {
   }
 }
 
-/** Registers the handler that Android calls when hardware Back is pressed while an overlay is open. */
-export function registerOverlayBackHandler(handler: () => void): () => void {
+/** Registers the handler Android invokes for app-level hardware Back presses. */
+export function registerOverlayBackHandler(handler: () => boolean): () => void {
   const win = getBridgeWindow();
   if (!win) return () => {};
   win.__novaBack = handler;

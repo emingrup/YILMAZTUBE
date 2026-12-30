@@ -14,7 +14,8 @@ const MIC_KEY_NAMES = new Set([
 ]);
 
 // Android TV / Smart TV remote hardware keyCodes for Voice / Search / Assistant / Record
-const MIC_KEY_CODES = new Set([84, 113, 115, 130, 132, 134, 219, 231]);
+// Exclude 84 because browsers also report it as the legacy keyCode for the T character.
+const MIC_KEY_CODES = new Set([113, 115, 130, 132, 134, 219, 231]);
 
 export function isRemoteMicrophoneEvent(e: KeyboardEvent, isTyping: boolean): boolean {
   if (MIC_KEY_NAMES.has(e.key) || MIC_KEY_CODES.has(e.keyCode)) {
@@ -59,6 +60,73 @@ export function moveSpatialFocus(direction: NavDirection, scopeSelector?: string
   const curRect = current.getBoundingClientRect();
   const cx = curRect.left + curRect.width / 2;
   const cy = curRect.top + curRect.height / 2;
+
+  if (scopeSelector?.includes('nv-sidebar') && (direction === 'up' || direction === 'down')) {
+    const focusSidebarElement = (el: HTMLElement) => {
+      el.focus();
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      return true;
+    };
+
+    if (current.matches('.nv-subbtn')) {
+      const submenu = current.closest('.nv-submenu');
+      const siblings = submenu
+        ? Array.from(submenu.querySelectorAll<HTMLElement>('.nv-subbtn')).filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          })
+        : [];
+      const index = siblings.indexOf(current);
+      const adjacent = siblings[index + (direction === 'down' ? 1 : -1)];
+      if (adjacent) return focusSidebarElement(adjacent);
+
+      if (direction === 'down') {
+        const menuCards = candidates.filter((el) => el.matches('.nv-menu-card'));
+        const nextCard = menuCards
+          .map((el) => ({
+            el,
+            rect: el.getBoundingClientRect(),
+          }))
+          .filter(({ rect }) => rect.top > curRect.bottom - 2)
+          .sort((a, b) => a.rect.top - b.rect.top)[0]?.el;
+        if (nextCard) return focusSidebarElement(nextCard);
+      } else {
+        const container = current.closest('.nv-submenu')?.previousElementSibling;
+        if (container instanceof HTMLElement) {
+          const card = container.matches('.nv-menu-card')
+            ? container
+            : container.querySelector<HTMLElement>('.nv-menu-card');
+          if (card) return focusSidebarElement(card);
+        }
+      }
+      return false;
+    }
+
+    if (current.matches('.nv-menu-card')) {
+      if (direction === 'down') {
+        const submenu = current.parentElement?.querySelector<HTMLElement>('.nv-submenu.open');
+        const firstSubButton = submenu?.querySelector<HTMLElement>('.nv-subbtn');
+        if (firstSubButton) return focusSidebarElement(firstSubButton);
+      }
+
+      const menuCards = candidates.filter((el) => el.matches('.nv-menu-card'));
+      const columnCandidates = menuCards
+        .filter((el) => el !== current)
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          return {
+            el,
+            dy: rect.top + rect.height / 2 - cy,
+            horizontalDistance: Math.abs(rect.left + rect.width / 2 - cx),
+          };
+        })
+        .filter(({ dy }) => direction === 'down' ? dy > 8 : dy < -8)
+        .sort((a, b) => Math.abs(a.dy) - Math.abs(b.dy) || a.horizontalDistance - b.horizontalDistance);
+
+      if (columnCandidates[0]) return focusSidebarElement(columnCandidates[0].el);
+    }
+    return false;
+  }
 
   let bestEl: HTMLElement | null = null;
   let bestScore = Number.POSITIVE_INFINITY;

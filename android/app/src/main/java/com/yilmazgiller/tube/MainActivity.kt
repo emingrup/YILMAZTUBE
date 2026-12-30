@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         private const val PREFS_NAME = "yilmaztube_prefs"
         private const val KEY_SPLASH_DURATION = "splash_duration_ms"
         private const val DEFAULT_SPLASH_DURATION = 2000
+        private const val APP_ENTRY_URL = "https://appassets.androidplatform.net/index.html"
     }
 
     private var webView: WebView? = null
@@ -69,6 +70,9 @@ class MainActivity : ComponentActivity() {
     private var pendingRemoteVoiceTrigger = false
     private var pageReady = false
     private var webOverlayOpen = false
+    private var youtubeTvPageOpen = false
+    private var clearHistoryOnAppLoad = false
+    @Volatile private var appPageActive = false
     private var splashDurationMs = 2000
     private var speechRecognizer: SpeechRecognizer? = null
     private var isNativeListening = false
@@ -138,16 +142,35 @@ class MainActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    val view = webView
+                    if (view != null && youtubeTvPageOpen) {
+                        if (customView != null) hideCustomFullscreenView()
+                        youtubeTvPageOpen = false
+                        webOverlayOpen = true
+                        clearHistoryOnAppLoad = true
+                        view.loadUrl(APP_ENTRY_URL)
+                        view.requestFocus()
+                        hideSystemBars()
+                        return
+                    }
                     if (customView != null) {
                         hideCustomFullscreenView()
                         return
                     }
-                    val view = webView
                     if (view != null && webOverlayOpen) {
                         view.evaluateJavascript(
-                            "window.__novaBack && window.__novaBack();",
-                            null
-                        )
+                            "window.__novaBack ? window.__novaBack() === true : false;",
+                        ) { handled ->
+                            if (handled != "true") {
+                                webOverlayOpen = false
+                                if (view.canGoBack()) {
+                                    view.goBack()
+                                } else {
+                                    isEnabled = false
+                                    onBackPressedDispatcher.onBackPressed()
+                                }
+                            }
+                        }
                         return
                     }
                     if (view != null && view.canGoBack()) {
@@ -274,6 +297,37 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun openYoutube(): Boolean {
             runOnUiThread { launchYouTubeApp() }
+            return true
+        }
+
+        @JavascriptInterface
+        fun openYoutubeTv(url: String): Boolean {
+            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+            val validHost = uri.host == "www.youtube.com" || uri.host == "youtube.com"
+            if (
+                !validHost ||
+                uri.scheme != "https" ||
+                uri.path != "/tv" ||
+                !appPageActive
+            ) {
+                return false
+            }
+            appPageActive = false
+            runOnUiThread {
+                val view = webView ?: return@runOnUiThread
+                youtubeTvPageOpen = true
+                webOverlayOpen = false
+                view.loadUrl(uri.toString())
+                view.requestFocus()
+                hideSystemBars()
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun exitApp(): Boolean {
+            if (!appPageActive) return false
+            runOnUiThread { finishAndRemoveTask() }
             return true
         }
 
@@ -664,6 +718,11 @@ private fun YilmazTubeScreen(
                 }
 
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        super.onPageStarted(view, url, favicon)
+                        appPageActive = url?.startsWith("https://appassets.androidplatform.net/") == true
+                    }
+
                     private fun handleExternalUri(uri: Uri): Boolean {
                         if (uri.host == "appassets.androidplatform.net") {
                             return false
@@ -671,6 +730,17 @@ private fun YilmazTubeScreen(
                         val scheme = uri.scheme?.lowercase() ?: ""
                         if (scheme == "https" || scheme == "http") {
                             val host = uri.host?.lowercase() ?: ""
+                            if (
+                                youtubeTvPageOpen &&
+                                (host == "youtube.com" ||
+                                    host.endsWith(".youtube.com") ||
+                                    host == "accounts.google.com" ||
+                                    host == "consent.google.com" ||
+                                    host == "myaccount.google.com" ||
+                                    host == "www.google.com")
+                            ) {
+                                return false
+                            }
                             val intent = if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
                                 val ytLaunch = runCatching {
                                     context.packageManager.getLaunchIntentForPackage("com.google.android.youtube.tv")
@@ -715,6 +785,12 @@ private fun YilmazTubeScreen(
                     override fun onPageFinished(view: WebView, url: String?) {
                         super.onPageFinished(view, url)
                         if (url?.startsWith("https://appassets.androidplatform.net") == true) {
+                            appPageActive = true
+                            youtubeTvPageOpen = false
+                            if (clearHistoryOnAppLoad) {
+                                view.clearHistory()
+                                clearHistoryOnAppLoad = false
+                            }
                             onPageReady()
                         }
                     }
@@ -734,7 +810,7 @@ private fun YilmazTubeScreen(
                     }
                 }
 
-                loadUrl("https://appassets.androidplatform.net/index.html")
+                loadUrl(APP_ENTRY_URL)
             }
 
             val fullscreenLayer = FrameLayout(context).apply {

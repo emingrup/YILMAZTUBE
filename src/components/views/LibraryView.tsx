@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { FilePlus2, FolderOpen, Search, X } from 'lucide-react';
 import type { MediaItem } from '../../lib/store';
 import { MediaCard } from '../MediaCard';
@@ -13,6 +13,7 @@ interface LibraryViewProps {
   onToggleFavorite: (item: MediaItem) => void;
   onPickFiles: (files: FileList) => void;
   onOpenYouTube: () => void;
+  pickFilesTrigger: number;
 }
 
 export function LibraryView({
@@ -25,12 +26,17 @@ export function LibraryView({
   onToggleFavorite,
   onPickFiles,
   onOpenYouTube,
+  pickFilesTrigger,
 }: LibraryViewProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const normalized = query.trim().toLocaleLowerCase('tr-TR');
   const filtered = normalized
     ? items.filter((i) => i.title.toLocaleLowerCase('tr-TR').includes(normalized))
     : items;
+
+  useEffect(() => {
+    if (pickFilesTrigger > 0) inputRef.current?.click();
+  }, [pickFilesTrigger]);
 
   return (
     <div className="nv-view">
@@ -89,6 +95,7 @@ export function LibraryView({
         <span className="nv-pill">{totalCount} medya</span>
         <input
           ref={inputRef}
+          data-library-file-input="true"
           className="nv-hidden-input"
           type="file"
           accept="video/*,audio/*,.mkv,.m4v,.mov,.webm,.mp4,.mp3,.flac,.wav,.m4a,.ogg"

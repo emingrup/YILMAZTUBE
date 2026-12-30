@@ -8,9 +8,11 @@ import {
   Mic,
   Monitor,
   MonitorPlay,
+  Palette,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Users,
   Volume2,
 } from 'lucide-react';
 import type { PlayerSettings } from '../../lib/store';
@@ -18,7 +20,7 @@ import { qualityLabel } from '../../lib/store';
 import type { SettingsTab } from '../../lib/nav';
 import { SETTINGS_TITLES } from '../../lib/nav';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
-import type { DownloadFormat, VideoQuality, VoiceStyle } from '../../types';
+import type { DownloadFormat, ThemeName, VideoQuality, VoiceStyle } from '../../types';
 
 interface SettingsViewProps {
   settings: PlayerSettings;
@@ -94,10 +96,18 @@ const SPLASH_OPTIONS: Array<{ ms: number; label: string }> = [
   { ms: 5000, label: '5 sn' },
 ];
 
+const THEME_OPTIONS: Array<{ value: ThemeName; label: string; swatch: string }> = [
+  { value: 'red-metal', label: 'Kırmızı Metal', swatch: 'linear-gradient(135deg, #ff3158, #8d001f)' },
+  { value: 'blue-metal', label: 'Mavi Metal', swatch: 'linear-gradient(135deg, #55baff, #0b3e75)' },
+  { value: 'violet-metal', label: 'Mor Metal', swatch: 'linear-gradient(135deg, #be7cff, #4c1d95)' },
+  { value: 'gold-metal', label: 'Altın Metal', swatch: 'linear-gradient(135deg, #ffd36a, #8b5a00)' },
+];
+
 const TAB_ICONS: Record<SettingsTab, ReactNode> = {
   general: <SlidersHorizontal size={15} />,
   player: <MonitorPlay size={15} />,
   assistant: <Sparkles size={15} />,
+  users: <Users size={15} />,
 };
 
 export function SettingsView({ settings, activeTab, onSelectTab, onChange }: SettingsViewProps) {
@@ -154,6 +164,37 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           <Row icon={<Globe size={17} />} title="Dil">
             <span className="nv-pill">Türkçe</span>
           </Row>
+
+          <section className="nv-card nv-opt-card nv-theme-card" aria-label="Uygulama Teması">
+            <div className="nv-opt-head">
+              <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+                <Palette size={17} />
+              </span>
+              <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+                3D Metal Tema
+              </div>
+              <span className="nv-opt-status">
+                {THEME_OPTIONS.find((theme) => theme.value === settings.theme)?.label ?? 'Kırmızı Metal'}
+              </span>
+            </div>
+            <div className="nv-theme-grid" role="radiogroup" aria-label="Uygulama teması">
+              {THEME_OPTIONS.map((theme) => (
+                <button
+                  key={theme.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.theme === theme.value}
+                  data-tv-focusable="true"
+                  className={`nv-theme-option ${settings.theme === theme.value ? 'active' : ''}`}
+                  onClick={() => onChange({ theme: theme.value })}
+                >
+                  <span className="nv-theme-swatch" style={{ background: theme.swatch }} />
+                  <span>{theme.label}</span>
+                  {settings.theme === theme.value ? <Check size={14} /> : null}
+                </button>
+              ))}
+            </div>
+          </section>
 
           <section className="nv-card nv-opt-card" aria-label="Sol Menü Odak Kilidi">
             <div className="nv-opt-head">

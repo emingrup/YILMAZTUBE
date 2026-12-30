@@ -34,6 +34,21 @@ export interface UserProfile extends UserAccount {
   id: string;
   color: string;
   active?: boolean;
+  passwordSalt?: string;
+  passwordHash?: string;
+}
+
+export interface UserMediaData {
+  library: MediaItem[];
+  favorites: string[];
+  history: HistoryEntry[];
+}
+
+export type UserMediaDataMap = Record<string, UserMediaData>;
+
+export interface ProfilePassword {
+  salt: string;
+  hash: string;
 }
 
 export const ACCENT_GRADIENTS: string[] = [
@@ -58,6 +73,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   fasterWebEnabled: true,
   sponsorBlockEnabled: true,
   menuLockEnabled: false,
+  theme: 'red-metal',
   wakeWordEnabled: false,
   wakeWord: 'Hey',
   assistantWindowEnabled: true,
@@ -151,7 +167,31 @@ export function loadStored<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return fallback;
-    return { ...(fallback as object), ...JSON.parse(raw) } as T;
+    const parsed = JSON.parse(raw) as T;
+    if (fallback !== null) {
+      if (typeof fallback === 'object') {
+        if (
+          parsed === null ||
+          typeof parsed !== 'object' ||
+          Array.isArray(parsed) !== Array.isArray(fallback)
+        ) {
+          return fallback;
+        }
+      } else if (typeof parsed !== typeof fallback) {
+        return fallback;
+      }
+    }
+    if (
+      fallback !== null &&
+      typeof fallback === 'object' &&
+      !Array.isArray(fallback) &&
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed)
+    ) {
+      return { ...(fallback as object), ...(parsed as object) } as T;
+    }
+    return parsed;
   } catch {
     return fallback;
   }
@@ -167,6 +207,89 @@ export function loadStoredArray<T>(key: string, fallback: T[]): T[] {
   } catch {
     return fallback;
   }
+}
+
+export function loadUserMediaData(activeProfileId: string): UserMediaDataMap {
+  const emptyData: UserMediaData = { library: [], favorites: [], history: [] };
+  if (typeof window === 'undefined') return { [activeProfileId]: emptyData };
+  try {
+    const stored = window.localStorage.getItem('yilmaztube.v1.userMedia');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as UserMediaDataMap;
+      }
+    }
+    return {
+      [activeProfileId]: {
+        library: loadStoredArray<MediaItem>('yilmaztube.v1.library', []),
+        favorites: loadStoredArray<string>('yilmaztube.v1.favorites', []),
+        history: loadStoredArray<HistoryEntry>('yilmaztube.v1.history', []),
+      },
+    };
+  } catch {
+    return { [activeProfileId]: emptyData };
+  }
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function deriveProfilePasswordHash(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>
+): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Şifre koruması bu tarayıcıda kullanılamıyor.');
+  }
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await globalThis.crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 120_000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+export async function createProfilePassword(password: string): Promise<ProfilePassword> {
+  if (!password.trim()) throw new Error('Şifre boş olamaz.');
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Şifre koruması bu tarayıcıda kullanılamıyor.');
+  }
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
+  return {
+    salt: bytesToHex(salt),
+    hash: await deriveProfilePasswordHash(password, salt),
+  };
+}
+
+export async function verifyProfilePassword(
+  password: string,
+  saltHex: string,
+  expectedHash: string
+): Promise<boolean> {
+  const actualHash = await deriveProfilePasswordHash(password, hexToBytes(saltHex));
+  if (actualHash.length !== expectedHash.length) return false;
+  let difference = 0;
+  for (let index = 0; index < actualHash.length; index += 1) {
+    difference |= actualHash.charCodeAt(index) ^ expectedHash.charCodeAt(index);
+  }
+  return difference === 0;
 }
 
 export function usePersistentState<T>(key: string, initial: T): [T, React.Dispatch<React.SetStateAction<T>>] {

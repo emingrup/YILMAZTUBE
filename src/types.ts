@@ -75,6 +75,7 @@ export type DownloadFormat = 'mp4' | 'mp3' | 'm4a';
 export type OrientationPreference = 'auto' | 'landscape' | 'portrait';
 
 export type VoiceStyle = 'yabanci_narin' | 'turkce_kadin';
+export type ThemeName = 'red-metal' | 'blue-metal' | 'violet-metal' | 'gold-metal';
 
 export type PendingAgentIntent =
   | 'play_topic'
@@ -175,6 +176,7 @@ export interface EngineSettings {
   fasterWebEnabled: boolean;
   sponsorBlockEnabled: boolean;
   menuLockEnabled: boolean;
+  theme: ThemeName;
   wakeWordEnabled: boolean;
   wakeWord: string;
   assistantWindowEnabled: boolean;
@@ -207,8 +209,11 @@ export type PlayerCommandType =
   | 'refresh_home'
   | 'save_library'
   | 'remove_library'
+  | 'remove_media'
   | 'clear_library'
+  | 'clear_favorites'
   | 'clear_history'
+  | 'remove_history'
   | 'download'
   | 'fullscreen_enter'
   | 'fullscreen_exit'
@@ -229,6 +234,7 @@ export type AssistantActionType =
   | 'navigate'
   | 'open_youtube'
   | 'account'
+  | 'open_file_picker'
   | 'player_control'
   | 'update_setting'
   | 'toggle_dock'
@@ -248,18 +254,27 @@ export interface AssistantCommandResponse {
   index?: number;
   url?: string;
   section?: SidebarSection;
-  accountAction?: 'open_login' | 'open_profile' | 'logout';
+  accountAction?: 'open_login' | 'open_profile' | 'logout' | 'create_profile' | 'select_profile' | 'delete_profile';
+  accountName?: string;
   playerCommand?: PlayerCommandType;
   seconds?: number;
   quality?: VideoQuality;
   downloadFormat?: DownloadFormat;
-  settingKey?: keyof EngineSettings;
+  settingKey?:
+    | keyof EngineSettings
+    | 'speakReplies'
+    | 'showDemoItems'
+    | 'resumePlayback'
+    | 'splashDurationMs';
   settingBool?: boolean;
   settingDownloadMode?: 'video' | 'audio';
   settingDownloadFormat?: DownloadFormat;
   settingQuality?: VideoQuality;
   settingVoiceStyle?: VoiceStyle;
   settingWakeWord?: string;
+  settingTheme?: ThemeName;
+  settingNumber?: number;
+  settingsTab?: 'general' | 'player' | 'assistant' | 'users';
   dockOpen?: boolean;
   folderAction?: 'create' | 'rename' | 'delete' | 'move_video' | 'open_folder' | 'recolor';
   folderName?: string;

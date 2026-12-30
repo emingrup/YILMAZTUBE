@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock3, Mic } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { Check, ChevronDown, Clock3, LockKeyhole, Mic, Users as UsersIcon } from 'lucide-react';
 import type {
   AssistantCommandResponse,
   AssistantMessage,
@@ -18,7 +18,8 @@ import {
 import { useWakeWord } from './lib/useWakeWord';
 import { speakGentleTurkish } from './lib/voiceSynthesis';
 import {
-  openNativeYoutube,
+  exitNativeApp,
+  openNativeYoutubeTv,
   registerOverlayBackHandler,
   registerRemoteVoiceTrigger,
   setNativeOverlayOpen,
@@ -28,14 +29,24 @@ import { isRemoteMicrophoneEvent, moveSpatialFocus, type NavDirection } from './
 import {
   DEFAULT_USER,
   DEMO_MEDIA,
+  createProfilePassword,
+  loadUserMediaData,
   pickAccent,
   qualityLabel,
   useClock,
   usePersistentArray,
   usePersistentState,
   useStoredSettings,
+  verifyProfilePassword,
 } from './lib/store';
-import type { HistoryEntry, MediaItem, PlayerSettings, UserProfile } from './lib/store';
+import type {
+  HistoryEntry,
+  MediaItem,
+  PlayerSettings,
+  UserMediaData,
+  UserMediaDataMap,
+  UserProfile,
+} from './lib/store';
 import type { SectionKey, SettingsTab, OpenMenuKey } from './lib/nav';
 import { SECTION_TITLES, SETTINGS_TITLES } from './lib/nav';
 import { Sidebar } from './components/Sidebar';
@@ -45,8 +56,23 @@ import { HomeView } from './components/views/HomeView';
 import { LibraryView } from './components/views/LibraryView';
 import { FavoritesView, HistoryView, UsersView, nextUserColor } from './components/views/CollectionViews';
 import { SettingsView } from './components/views/SettingsView';
+import { isDirectMediaUrl } from './lib/tvEngine';
 
 const POSITIONS_KEY = 'yilmaztube.v1.positions';
+const EMPTY_USER_MEDIA: UserMediaData = { library: [], favorites: [], history: [] };
+const YOUTUBE_TV_RETURN_KEY = 'yilmaztube.youtubeTvReturn';
+const YOUTUBE_TV_ROUTES: Partial<Record<SectionKey, string>> = {
+  home: 'home',
+  library: 'library',
+  history: 'history',
+  favorites: 'library/liked',
+};
+
+function applyStateUpdate<T>(current: T, update: SetStateAction<T>): T {
+  return typeof update === 'function'
+    ? (update as (previous: T) => T)(current)
+    : update;
+}
 
 function loadPositions(): Record<string, number> {
   try {
@@ -129,10 +155,61 @@ interface AppSnapshot {
   allItems: MediaItem[];
   favorites: string[];
   history: HistoryEntry[];
+  users: UserProfile[];
   playerItem: MediaItem | null;
   assistantOpen: boolean;
   pendingIntent: PendingAgentIntent | null;
   pendingClarify: string | null;
+  pendingConfirmation: PendingAssistantConfirmation | null;
+}
+
+type PendingAssistantConfirmation =
+  | { kind: 'clear_history' }
+  | { kind: 'clear_favorites' }
+  | { kind: 'clear_library' }
+  | { kind: 'remove_media'; itemId: string; title: string }
+  | { kind: 'remove_favorite'; itemId: string; title: string }
+  | { kind: 'remove_history'; entryId: string; title: string }
+  | { kind: 'delete_profile'; userId: string; name: string };
+
+function getVisibleItems(snapshot: AppSnapshot): MediaItem[] {
+  if (snapshot.activeSection === 'favorites') {
+    return snapshot.allItems.filter((item) => snapshot.favorites.includes(item.id));
+  }
+  if (snapshot.activeSection === 'history') {
+    return snapshot.history.map((entry) => {
+      const item = snapshot.allItems.find((candidate) => candidate.id === entry.itemId);
+      return item ?? {
+        id: entry.itemId,
+        title: entry.title,
+        kind: entry.kind,
+        format: entry.format,
+        duration: '—',
+        accent: pickAccent(entry.title),
+        addedAt: new Date(entry.watchedAt).toISOString(),
+      };
+    });
+  }
+  return snapshot.allItems;
+}
+
+function confirmationPrompt(action: PendingAssistantConfirmation): string {
+  switch (action.kind) {
+    case 'clear_history':
+      return 'İzleme geçmişinin tamamını silmemi onaylıyor musunuz? "Evet" veya "Hayır" deyin.';
+    case 'clear_favorites':
+      return 'Tüm sık kullanılanları kaldırmamı onaylıyor musunuz? "Evet" veya "Hayır" deyin.';
+    case 'clear_library':
+      return 'Kitaplıktaki tüm yerel medyayı kaldırmamı onaylıyor musunuz? "Evet" veya "Hayır" deyin.';
+    case 'remove_media':
+      return `"${action.title}" medyasını kitaplıktan kaldırmamı onaylıyor musunuz? "Evet" veya "Hayır" deyin.`;
+    case 'remove_favorite':
+      return `"${action.title}" öğesini sık kullanılanlardan kaldırmamı onaylıyor musunuz? "Evet" veya "Hayır" deyin.`;
+    case 'remove_history':
+      return `"${action.title}" kaydını geçmişten silmemi onaylıyor musunuz? "Evet" veya "Hayır" deyin.`;
+    case 'delete_profile':
+      return `"${action.name}" profilini silmemi onaylıyor musunuz? "Evet" veya "Hayır" deyin.`;
+  }
 }
 
 export default function App() {
@@ -140,23 +217,81 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<SectionKey>('home');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [openMenu, setOpenMenu] = useState<OpenMenuKey>('youtube');
+  const [userPickerOpen, setUserPickerOpen] = useState(false);
+  const [exitConfirmationOpen, setExitConfirmationOpen] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState('');
+  const [filePickerRequest, setFilePickerRequest] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const clock = useClock();
 
-  const [library, setLibrary] = usePersistentArray<MediaItem>('yilmaztube.v1.library', []);
-  const [favorites, setFavorites] = usePersistentArray<string>('yilmaztube.v1.favorites', []);
-  const [history, setHistory] = usePersistentArray<HistoryEntry>('yilmaztube.v1.history', []);
   const [users, setUsers] = usePersistentArray<UserProfile>('yilmaztube.v1.users', [DEFAULT_USER]);
   const [activeUserId, setActiveUserId] = usePersistentState<string | null>(
     'yilmaztube.v1.activeUser',
     DEFAULT_USER.id
   );
+  const activeUser = useMemo<UserProfile>(() => {
+    const found = users.find((user) => user.id === activeUserId);
+    return found ?? users[0] ?? DEFAULT_USER;
+  }, [users, activeUserId]);
+  const [unlockedUserIds, setUnlockedUserIds] = useState<Set<string>>(() => new Set());
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const activeUserLocked = Boolean(activeUser.passwordHash && !unlockedUserIds.has(activeUser.id));
+  const profileLockOpen = pendingUserId !== null || activeUserLocked;
+  const [userMediaData, setUserMediaData] = usePersistentState<UserMediaDataMap>(
+    'yilmaztube.v1.userMedia',
+    loadUserMediaData(activeUser.id)
+  );
+  const activeUserMedia = userMediaData[activeUser.id] ?? EMPTY_USER_MEDIA;
+
+  const setProfileLibrary = useCallback<Dispatch<SetStateAction<MediaItem[]>>>(
+    (update) => {
+      setUserMediaData((previous) => {
+        const current = previous[activeUser.id] ?? EMPTY_USER_MEDIA;
+        return {
+          ...previous,
+          [activeUser.id]: { ...current, library: applyStateUpdate(current.library, update) },
+        };
+      });
+    },
+    [activeUser.id, setUserMediaData]
+  );
+  const setProfileFavorites = useCallback<Dispatch<SetStateAction<string[]>>>(
+    (update) => {
+      setUserMediaData((previous) => {
+        const current = previous[activeUser.id] ?? EMPTY_USER_MEDIA;
+        return {
+          ...previous,
+          [activeUser.id]: { ...current, favorites: applyStateUpdate(current.favorites, update) },
+        };
+      });
+    },
+    [activeUser.id, setUserMediaData]
+  );
+  const setProfileHistory = useCallback<Dispatch<SetStateAction<HistoryEntry[]>>>(
+    (update) => {
+      setUserMediaData((previous) => {
+        const current = previous[activeUser.id] ?? EMPTY_USER_MEDIA;
+        return {
+          ...previous,
+          [activeUser.id]: { ...current, history: applyStateUpdate(current.history, update) },
+        };
+      });
+    },
+    [activeUser.id, setUserMediaData]
+  );
+  const library = activeUserMedia.library;
+  const favorites = activeUserMedia.favorites;
+  const history = activeUserMedia.history;
+  const setLibrary = setProfileLibrary;
+  const setFavorites = setProfileFavorites;
+  const setHistory = setProfileHistory;
 
   const sessionUrlsRef = useRef<Map<string, string>>(new Map());
   const savedPositionsRef = useRef<Record<string, number>>(loadPositions());
   const playerApiRef = useRef<PlayerHandle | null>(null);
   const [playerItem, setPlayerItem] = useState<MediaItem | null>(null);
+  const isExitingRef = useRef(false);
 
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantProcessing, setAssistantProcessing] = useState(false);
@@ -166,6 +301,7 @@ export default function App() {
   const [isAssistantSpeaking, setIsAssistantSpeaking] = useState(false);
   const [pendingIntent, setPendingIntent] = useState<PendingAgentIntent | null>(null);
   const [pendingClarify, setPendingClarify] = useState<string | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingAssistantConfirmation | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       id: 'welcome',
@@ -173,6 +309,16 @@ export default function App() {
       text: 'Merhaba. Komut yazın ya da mikrofon tuşuna basın.',
     },
   ]);
+
+  useEffect(() => {
+    if (activeSection === 'settings') {
+      setOpenMenu('settings');
+    } else if (activeSection === 'home') {
+      setOpenMenu(null);
+    } else {
+      setOpenMenu('youtube');
+    }
+  }, [activeSection]);
 
   const voiceSessionRef = useRef(false);
   const assistantOpenRef = useRef(false);
@@ -193,22 +339,18 @@ export default function App() {
     return [...userItems, ...demoItems];
   }, [library, settings.showDemoItems]);
 
-  const activeUser = useMemo<UserProfile>(() => {
-    const found = users.find((u) => u.id === activeUserId);
-    if (found) return found;
-    return users[0] ?? DEFAULT_USER;
-  }, [users, activeUserId]);
-
   const stateRef = useRef<AppSnapshot>({
     activeSection,
     settings,
     allItems,
     favorites,
     history,
+    users,
     playerItem,
     assistantOpen,
     pendingIntent,
     pendingClarify,
+    pendingConfirmation,
   });
   stateRef.current = {
     activeSection,
@@ -216,10 +358,12 @@ export default function App() {
     allItems,
     favorites,
     history,
+    users,
     playerItem,
     assistantOpen,
     pendingIntent,
     pendingClarify,
+    pendingConfirmation,
   };
 
   /* ---------------- Toast ---------------- */
@@ -254,27 +398,24 @@ export default function App() {
   }, [settings.menuLockEnabled]);
 
   /* ---------------- YouTube ---------------- */
-  const openYoutube = useCallback(() => {
-    if (openNativeYoutube()) {
-      notify('YouTube açılıyor');
-      return;
-    }
+  const openYoutubeTv = useCallback((route: string) => {
+    const url = `https://www.youtube.com/tv#/${route}`;
+    if (openNativeYoutubeTv(url)) return;
     try {
-      window.open('https://www.youtube.com/tv', '_blank', 'noopener,noreferrer');
-      notify('YouTube açılıyor');
+      window.sessionStorage.setItem(YOUTUBE_TV_RETURN_KEY, 'true');
     } catch {
-      notify('YouTube açılamadı');
+      // Session storage can be unavailable in restricted browser contexts.
     }
-  }, [notify]);
+    window.location.assign(url);
+  }, []);
+
+  const openYoutube = useCallback(() => {
+    openYoutubeTv(YOUTUBE_TV_ROUTES.home ?? 'home');
+  }, [openYoutubeTv]);
 
   const openYoutubeWeb = useCallback(() => {
-    try {
-      window.open('https://www.youtube.com/tv', '_blank', 'noopener,noreferrer');
-    } catch {
-      // Ignore popup errors
-    }
-    notify('YouTube Web açılıyor');
-  }, [notify]);
+    openYoutubeTv(YOUTUBE_TV_ROUTES.home ?? 'home');
+  }, [openYoutubeTv]);
 
   /* ---------------- Player ---------------- */
   const recordHistory = useCallback(
@@ -445,6 +586,10 @@ export default function App() {
 
   const deleteUser = useCallback(
     (id: string) => {
+      if (users.length <= 1 || !users.some((user) => user.id === id)) {
+        notify(users.length <= 1 ? 'Son kullanıcı profili silinemez' : 'Kullanıcı profili bulunamadı');
+        return;
+      }
       setUsers((prev) => {
         if (prev.length <= 1) return prev;
         const next = prev.filter((u) => u.id !== id);
@@ -455,16 +600,163 @@ export default function App() {
       });
       notify('Kullanıcı silindi');
     },
-    [activeUser.id, notify, setActiveUserId, setUsers]
+    [activeUser.id, notify, setActiveUserId, setUsers, users]
   );
 
   const selectUser = useCallback(
-    (id: string) => {
+    (id: string): boolean => {
+      const user = users.find((candidate) => candidate.id === id);
+      if (!user) {
+        setUserPickerOpen(false);
+        return false;
+      }
+      if (user.id === activeUser.id) {
+        setUserPickerOpen(false);
+        if (user.passwordHash && !unlockedUserIds.has(user.id)) {
+          setPendingUserId(user.id);
+          setUnlockPassword('');
+          return false;
+        }
+        return true;
+      }
+      if (user.passwordHash && user.passwordSalt) {
+        if (!unlockedUserIds.has(user.id)) {
+          setPendingUserId(user.id);
+          setUnlockPassword('');
+          return false;
+        }
+      } else if (user.passwordHash || user.passwordSalt) {
+        notify('Bu profilin şifre bilgileri eksik; şifreyi güncelleyin.');
+        return false;
+      }
       setActiveUserId(id);
-      const user = users.find((u) => u.id === id);
-      notify(user ? `Kullanıcı: ${user.name}` : 'Kullanıcı seçildi');
+      setUserPickerOpen(false);
+      notify(`Kullanıcı: ${user.name}`);
+      return true;
     },
-    [notify, setActiveUserId, users]
+    [activeUser.id, notify, setActiveUserId, unlockedUserIds, users]
+  );
+
+  const submitProfileUnlock = useCallback(
+    async (event: React.FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const target = users.find((user) => user.id === pendingUserId) ?? activeUser;
+      if (!target.passwordHash || !target.passwordSalt) {
+        notify('Bu profil için geçerli bir şifre ayarlanmamış.');
+        return;
+      }
+      try {
+        if (!(await verifyProfilePassword(unlockPassword, target.passwordSalt, target.passwordHash))) {
+          notify('Şifre yanlış');
+          return;
+        }
+      } catch {
+        notify('Şifre doğrulanamadı');
+        return;
+      }
+      setUnlockedUserIds((previous) => new Set(previous).add(target.id));
+      if (target.id !== activeUser.id) setActiveUserId(target.id);
+      setPendingUserId(null);
+      setUnlockPassword('');
+      setUserPickerOpen(false);
+      notify(`Kullanıcı: ${target.name}`);
+    },
+    [activeUser, notify, pendingUserId, setActiveUserId, unlockPassword, users]
+  );
+
+  const setUserPassword = useCallback(
+    async (id: string, password: string | null): Promise<boolean> => {
+      let credential: { salt: string; hash: string } | null = null;
+      if (password !== null) {
+        try {
+          credential = await createProfilePassword(password);
+        } catch (error) {
+          notify(error instanceof Error ? error.message : 'Şifre ayarlanamadı');
+          return false;
+        }
+      }
+      setUsers((previous) =>
+        previous.map((user) =>
+          user.id === id
+            ? {
+                ...user,
+                passwordSalt: credential?.salt,
+                passwordHash: credential?.hash,
+              }
+            : user
+        )
+      );
+      setUnlockedUserIds((previous) => {
+        const next = new Set(previous);
+        if (password === null) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      notify(password === null ? 'Kullanıcı şifresi kaldırıldı' : 'Kullanıcı şifresi ayarlandı');
+      return true;
+    },
+    [notify, setUsers]
+  );
+
+  const executeConfirmedAction = useCallback(
+    (action: PendingAssistantConfirmation) => {
+      switch (action.kind) {
+        case 'clear_history':
+          setHistory([]);
+          notify('İzleme geçmişi temizlendi');
+          return;
+        case 'clear_favorites':
+          setFavorites([]);
+          notify('Sık kullanılanlar temizlendi');
+          return;
+        case 'clear_library': {
+          const removedIds = new Set(library.map((item) => item.id));
+          if (playerItem && removedIds.has(playerItem.id)) closePlayer();
+          setLibrary([]);
+          setFavorites((previous) => previous.filter((id) => !removedIds.has(id)));
+          for (const id of removedIds) {
+            const url = sessionUrlsRef.current.get(id);
+            if (url) URL.revokeObjectURL(url);
+            sessionUrlsRef.current.delete(id);
+          }
+          notify('Kitaplık temizlendi');
+          return;
+        }
+        case 'remove_media': {
+          const item = library.find((candidate) => candidate.id === action.itemId);
+          if (!item) {
+            notify('Medya kitaplıkta artık bulunmuyor');
+            return;
+          }
+          if (playerItem?.id === item.id) closePlayer();
+          setLibrary((previous) => previous.filter((candidate) => candidate.id !== item.id));
+          setFavorites((previous) => previous.filter((id) => id !== item.id));
+          const url = sessionUrlsRef.current.get(item.id);
+          if (url) URL.revokeObjectURL(url);
+          sessionUrlsRef.current.delete(item.id);
+          notify('Medya kitaplıktan kaldırıldı');
+          return;
+        }
+        case 'remove_favorite':
+          setFavorites((previous) => previous.filter((id) => id !== action.itemId));
+          notify('Sık kullanılanlardan kaldırıldı');
+          return;
+        case 'remove_history':
+          setHistory((previous) => previous.filter((entry) => entry.id !== action.entryId));
+          notify('Geçmiş kaydı silindi');
+          return;
+        case 'delete_profile':
+          if (users.length <= 1) {
+            notify('Son kullanıcı profili silinemez');
+          } else if (users.some((user) => user.id === action.userId)) {
+            deleteUser(action.userId);
+          } else {
+            notify('Kullanıcı profili artık mevcut değil');
+          }
+          return;
+      }
+    },
+    [closePlayer, deleteUser, library, notify, playerItem, setFavorites, setHistory, setLibrary, users]
   );
 
   /* ---------------- Assistant core ---------------- */
@@ -506,6 +798,7 @@ export default function App() {
     voiceSessionRef.current = false;
     setPendingIntent(null);
     setPendingClarify(null);
+    setPendingConfirmation(null);
     setAssistantSeed('');
     setAssistantOpen(false);
     window.setTimeout(() => {
@@ -513,6 +806,56 @@ export default function App() {
       if (el && el.isConnected) el.focus();
     }, 60);
   }, []);
+
+  const handleAppBack = useCallback(() => {
+    if (profileLockOpen) return true;
+    if (exitConfirmationOpen) {
+      setExitConfirmationOpen(false);
+      return true;
+    }
+    if (userPickerOpen) {
+      setUserPickerOpen(false);
+      return true;
+    }
+
+    const overlayWasOpen = assistantOpenRef.current || Boolean(playerItemRef.current);
+    if (assistantOpenRef.current) closeVoiceAssistant();
+    if (playerItemRef.current) closePlayer();
+
+    if (activeSection !== 'home' || overlayWasOpen) {
+      setActiveSection('home');
+      setSettingsTab('general');
+      setOpenMenu(null);
+      return true;
+    }
+
+    setExitConfirmationOpen(true);
+    return true;
+  }, [
+    activeSection,
+    closePlayer,
+    closeVoiceAssistant,
+    exitConfirmationOpen,
+    profileLockOpen,
+    userPickerOpen,
+  ]);
+
+  const confirmAppExit = useCallback(() => {
+    setExitConfirmationOpen(false);
+    if (exitNativeApp()) return;
+
+    isExitingRef.current = true;
+    window.close();
+    window.setTimeout(() => {
+      if (window.closed) return;
+      if (window.history.length > 2) {
+        window.history.go(-2);
+      } else {
+        isExitingRef.current = false;
+        notify('Bu tarayıcı sekmesi otomatik kapatılamıyor.');
+      }
+    }, 120);
+  }, [notify]);
 
   const openVoiceAssistant = useCallback((autoListen = true, seed = '') => {
     if (followUpTimerRef.current !== null) {
@@ -541,9 +884,12 @@ export default function App() {
       } else if (cmd.settingKey === 'downloadMode' && cmd.settingDownloadMode) {
         patch.downloadMode = cmd.settingDownloadMode;
         patch.downloadFormat = cmd.settingDownloadMode === 'video' ? 'mp4' : 'm4a';
+      } else if (cmd.settingKey === 'theme' && cmd.settingTheme) {
+        patch.theme = cmd.settingTheme;
+      } else if (cmd.settingKey === 'splashDurationMs' && cmd.settingNumber !== undefined) {
+        patch.splashDurationMs = Math.max(0, Math.min(10000, cmd.settingNumber));
       } else if (cmd.settingKey && typeof cmd.settingBool === 'boolean') {
-        const key = cmd.settingKey;
-        (patch as Record<string, unknown>)[key] = cmd.settingBool;
+        Object.assign(patch, { [cmd.settingKey]: cmd.settingBool });
       }
       return patch;
     },
@@ -551,8 +897,19 @@ export default function App() {
   );
 
   const executeAssistantCommand = useCallback(
-    async (cmd: AssistantCommandResponse): Promise<{ label: string; reply?: string }> => {
+    async (
+      cmd: AssistantCommandResponse
+    ): Promise<{ label: string; reply?: string; needsConfirmation?: boolean }> => {
       const st = stateRef.current;
+      const visibleItems = getVisibleItems(st);
+      const askForConfirmation = (action: PendingAssistantConfirmation) => {
+        setPendingConfirmation(action);
+        return {
+          label: 'Onay bekleniyor',
+          reply: confirmationPrompt(action),
+          needsConfirmation: true,
+        };
+      };
       switch (cmd.actionType) {
         case 'open_youtube': {
           setActiveSection('home');
@@ -577,12 +934,13 @@ export default function App() {
               setActiveSection('favorites');
               return { label: 'Sık Kullanılanlar' };
             case 'users':
-              setActiveSection('users');
+              setSettingsTab('users');
+              setActiveSection('settings');
               return { label: 'Kullanıcılar' };
             case 'settings':
-              setSettingsTab('general');
+              setSettingsTab(cmd.settingsTab ?? 'general');
               setActiveSection('settings');
-              return { label: 'Ayarlar' };
+              return { label: `Ayarlar · ${SETTINGS_TITLES[cmd.settingsTab ?? 'general']}` };
             case 'search':
               setActiveSection('library');
               return { label: 'Kitaplık' };
@@ -609,7 +967,8 @@ export default function App() {
         case 'play_query': {
           const q = (cmd.query || '').trim();
           const match = q
-            ? st.allItems.find((item) => normalizeTr(item.title).includes(normalizeTr(q)))
+            ? visibleItems.find((item) => normalizeTr(item.title).includes(normalizeTr(q))) ??
+              st.allItems.find((item) => normalizeTr(item.title).includes(normalizeTr(q)))
             : undefined;
           if (match) {
             openItem(match);
@@ -623,8 +982,14 @@ export default function App() {
 
         case 'play_index': {
           const idx = (cmd.index ?? 0) - 1;
-          const list = st.allItems;
-          const item = list[idx];
+          if (st.activeSection === 'history') {
+            const entry = st.history[idx];
+            if (entry) {
+              replayEntry(entry);
+              return { label: `Oynat: ${entry.title}`, reply: `"${entry.title}" açılıyor.` };
+            }
+          }
+          const item = visibleItems[idx];
           if (item) {
             openItem(item);
             return { label: `Oynat: ${item.title}`, reply: `"${item.title}" açılıyor.` };
@@ -632,8 +997,27 @@ export default function App() {
           return { label: '', reply: 'Medya yok' };
         }
 
-        case 'play_url':
-          return { label: '', reply: 'Bağlantı oynatma yok' };
+        case 'play_url': {
+          const rawUrl = cmd.url?.trim() ?? '';
+          if (!isDirectMediaUrl(rawUrl)) {
+            return { label: '', reply: 'Bu bağlantı doğrudan oynatılabilir bir medya dosyası değil.' };
+          }
+          const parsed = new URL(rawUrl);
+          const fileName = decodeURIComponent(parsed.pathname.split('/').pop() || 'medya');
+          const extension = fileName.split('.').pop()?.toLowerCase() || 'mp4';
+          const item: MediaItem = {
+            id: `url-${Date.now()}`,
+            title: fileName.replace(/\.[^.]+$/, ''),
+            kind: extension === 'ogg' ? 'audio' : 'video',
+            format: extension.toUpperCase(),
+            duration: '—',
+            accent: pickAccent(fileName),
+            addedAt: new Date().toISOString(),
+            url: rawUrl,
+          };
+          openItem(item);
+          return { label: `Oynat: ${item.title}`, reply: `"${item.title}" açılıyor.` };
+        }
 
         case 'player_control': {
           const api = playerApiRef.current;
@@ -711,8 +1095,89 @@ export default function App() {
               if (api) api.toggleFullscreen();
               return { label: 'Tam ekran' };
             case 'clear_history':
-              setHistory([]);
-              return { label: 'Geçmiş temizlendi' };
+              if (st.history.length === 0) return { label: '', reply: 'İzleme geçmişi zaten boş.' };
+              return askForConfirmation({ kind: 'clear_history' });
+            case 'clear_favorites':
+              if (st.favorites.length === 0) return { label: '', reply: 'Sık kullanılanlar zaten boş.' };
+              return askForConfirmation({ kind: 'clear_favorites' });
+            case 'clear_library':
+              if (library.length === 0) return { label: '', reply: 'Kitaplık zaten boş.' };
+              return askForConfirmation({ kind: 'clear_library' });
+            case 'remove_media': {
+              const item = cmd.index !== undefined
+                ? visibleItems[cmd.index - 1]
+                : st.playerItem ?? visibleItems[0];
+              if (!item || !library.some((candidate) => candidate.id === item.id)) {
+                return { label: '', reply: 'Kaldırılacak yerel medya bulunamadı.' };
+              }
+              return askForConfirmation({ kind: 'remove_media', itemId: item.id, title: item.title });
+            }
+            case 'save_library': {
+              const item = cmd.index !== undefined
+                ? visibleItems[cmd.index - 1]
+                : st.playerItem;
+              if (!item) return { label: '', reply: 'Önce sık kullanılanlara eklenecek bir medya seçin veya açın.' };
+              if (st.favorites.includes(item.id)) {
+                return { label: '', reply: `"${item.title}" zaten sık kullanılanlarda.` };
+              }
+              setFavorites((previous) => [...previous, item.id]);
+              return { label: `Favori: ${item.title}`, reply: `"${item.title}" sık kullanılanlara eklendi.` };
+            }
+            case 'remove_library': {
+              const item = cmd.index !== undefined
+                ? visibleItems[cmd.index - 1]
+                : st.playerItem;
+              if (!item || !st.favorites.includes(item.id)) {
+                return { label: '', reply: 'Kaldırılacak bir sık kullanılan medya bulunamadı.' };
+              }
+              return askForConfirmation({
+                kind: 'remove_favorite',
+                itemId: item.id,
+                title: item.title,
+              });
+            }
+            case 'remove_history': {
+              const entry = cmd.index !== undefined ? st.history[cmd.index - 1] : st.history[0];
+              if (!entry) return { label: '', reply: 'Silinecek geçmiş kaydı bulunamadı.' };
+              return askForConfirmation({
+                kind: 'remove_history',
+                entryId: entry.id,
+                title: entry.title,
+              });
+            }
+            case 'pip':
+              if (!api) return noMedia();
+              try {
+                await api.requestPictureInPicture();
+                return { label: 'Resim içinde resim' };
+              } catch {
+                return { label: '', reply: 'Bu cihazda resim içinde resim desteklenmiyor.' };
+              }
+            case 'orientation_landscape':
+            case 'orientation_portrait':
+            case 'orientation_auto':
+              try {
+                const orientation = screen.orientation as ScreenOrientation & {
+                  lock?: (value: 'landscape' | 'portrait') => Promise<void>;
+                  unlock?: () => void;
+                };
+                if (
+                  cmd.playerCommand !== 'orientation_auto' &&
+                  typeof orientation.lock !== 'function'
+                ) {
+                  return { label: '', reply: 'Bu cihaz ekran yönünü uygulama içinden değiştirmeye izin vermiyor.' };
+                }
+                if (cmd.playerCommand === 'orientation_auto') {
+                  orientation.unlock?.();
+                } else {
+                  await orientation.lock?.(
+                    cmd.playerCommand === 'orientation_landscape' ? 'landscape' : 'portrait'
+                  );
+                }
+                return { label: 'Ekran yönü değiştirildi' };
+              } catch {
+                return { label: '', reply: 'Bu cihaz ekran yönünü uygulama içinden değiştirmeye izin vermiyor.' };
+              }
             case 'refresh_home':
               setActiveSection('home');
               return { label: 'Ana Sayfa' };
@@ -739,9 +1204,49 @@ export default function App() {
           return { label: '', reply: 'Oynatıcıda kullanılır' };
 
         case 'account': {
-          setActiveSection('users');
-          return { label: 'Kullanıcılar', reply: 'Kullanıcılar açıldı' };
+          if (cmd.accountAction === 'logout') {
+            return { label: '', reply: 'Bu uygulamada çevrimiçi hesap oturumu yok; yerel profilleri Kullanıcılar bölümünden yönetin.' };
+          }
+          if (cmd.accountAction === 'create_profile') {
+            const name = cmd.accountName?.trim();
+            if (!name) return { label: '', reply: 'Yeni profil için bir ad söyleyin.' };
+            addUser(name);
+            setSettingsTab('users');
+            setActiveSection('settings');
+            return { label: `Profil oluşturuldu: ${name}`, reply: `"${name}" profili oluşturuldu.` };
+          }
+          if (cmd.accountAction === 'select_profile') {
+            const name = normalizeTr(cmd.accountName ?? '');
+            const user = st.users.find((candidate) => normalizeTr(candidate.name) === name);
+            if (!user) return { label: '', reply: `"${cmd.accountName ?? ''}" adlı profil bulunamadı.` };
+            if (!selectUser(user.id)) {
+              return {
+                label: '',
+                reply: user.passwordHash
+                  ? `"${user.name}" profilinin şifresini girerek geçişi tamamlayın.`
+                  : 'Kullanıcı değiştirilemedi.',
+              };
+            }
+            setSettingsTab('users');
+            setActiveSection('settings');
+            return { label: `Profil seçildi: ${user.name}`, reply: `"${user.name}" profili seçildi.` };
+          }
+          if (cmd.accountAction === 'delete_profile') {
+            const name = normalizeTr(cmd.accountName ?? '');
+            const user = st.users.find((candidate) => normalizeTr(candidate.name) === name);
+            if (!user) return { label: '', reply: `"${cmd.accountName ?? ''}" adlı profil bulunamadı.` };
+            if (st.users.length <= 1) return { label: '', reply: 'Son kullanıcı profili silinemez.' };
+            return askForConfirmation({ kind: 'delete_profile', userId: user.id, name: user.name });
+          }
+          setSettingsTab('users');
+          setActiveSection('settings');
+          return { label: 'Kullanıcılar', reply: 'Yerel profiller açıldı.' };
         }
+
+        case 'open_file_picker':
+          setActiveSection('library');
+          setFilePickerRequest((request) => request + 1);
+          return { label: 'Medya seç', reply: 'Medya seçicisi açılıyor.' };
 
         case 'update_setting': {
           const patch = applySettingCommand(cmd);
@@ -769,9 +1274,15 @@ export default function App() {
     },
     [
       applySettingCommand,
+      addUser,
       closePlayer,
+      library,
       openItem,
       openYoutube,
+      replayEntry,
+      selectUser,
+      setFavorites,
+      setFilePickerRequest,
       setHistory,
       stepPlayer,
       updateSettings,
@@ -780,6 +1291,7 @@ export default function App() {
 
   const buildContext = useCallback((keepOpen: boolean): AgentContext => {
     const st = stateRef.current;
+    const visibleItems = getVisibleItems(st);
     const currentVideo: VideoItem | null = st.playerItem
       ? {
           id: st.playerItem.id,
@@ -795,7 +1307,15 @@ export default function App() {
       activeSection: st.activeSection as SidebarSection,
       currentVideo,
       isPlaying: playerApiRef.current?.isPlaying() ?? false,
-      visibleVideos: [],
+      visibleVideos: visibleItems.map((item) => ({
+        id: item.id,
+        title: item.title,
+        channel: item.kind === 'audio' ? 'Kitaplık · Ses' : 'Kitaplık',
+        thumbnail: '',
+        url: item.url ?? '',
+        source: 'direct',
+        provider: 'YILMAZTUBE',
+      })),
       settings: st.settings,
       libraryCount: st.allItems.length,
       historyCount: st.history.length,
@@ -824,42 +1344,83 @@ export default function App() {
       ]);
 
       try {
-        const { clauses, endedWithTamam } = splitVoiceCommandChain(clean, st.settings.wakeWord);
         let finalResult: AgentResult;
         let finalLabel = '';
+        let endedWithTamam = false;
+        let confirmationRequested = false;
+        const pending = st.pendingConfirmation;
+        const confirmationReply = normalizeTr(clean);
+        const affirmative = /^(evet|onayla|onayliyorum|islemi onayla|tamam onayliyorum|yes)$/.test(
+          confirmationReply
+        );
+        const negative = /^(hayir|iptal|vazgec|onaylama|no)$/.test(confirmationReply);
 
-        if (clauses.length > 1) {
-          const workingCtx = buildContext(false);
-          const replies: string[] = [];
-          const labels: string[] = [];
-          let last: AgentResult | null = null;
-          for (const clause of clauses) {
-            const res = pickBestVoiceCommand([clause], workingCtx);
-            last = res;
-            const execution = await executeAssistantCommand(res);
-            if (execution.label) labels.push(execution.label);
-            replies.push(execution.reply ?? res.reply);
-            if (res.actionType === 'navigate' && res.section) workingCtx.activeSection = res.section;
-            if (res.actionType === 'open_youtube') workingCtx.activeSection = 'home';
-          }
-          const base: AgentResult = last ?? {
-            actionType: 'answer_only',
-            reply: 'Komut anlaşılamadı.',
-          };
+        if (pending && affirmative) {
+          setPendingConfirmation(null);
+          executeConfirmedAction(pending);
           finalResult = {
-            ...base,
-            reply: replies.join(' '),
-            closeAssistant: Boolean(endedWithTamam || base.closeAssistant),
+            actionType: 'answer_only',
+            reply: 'Onaylandı, istek uygulandı.',
           };
-          finalLabel = labels.join(' · ');
+          finalLabel = 'İşlem onaylandı';
+        } else if (pending && negative) {
+          setPendingConfirmation(null);
+          finalResult = {
+            actionType: 'answer_only',
+            reply: 'İşlem iptal edildi; hiçbir değişiklik yapılmadı.',
+          };
+          finalLabel = 'İşlem iptal edildi';
         } else {
-          const res = pickBestVoiceCommand(
-            alternatives.length > 0 ? alternatives : [clean],
-            buildContext(keepOpen && source === 'voice')
+          if (pending) setPendingConfirmation(null);
+          const { clauses, endedWithTamam: commandEndedWithTamam } = splitVoiceCommandChain(
+            clean,
+            st.settings.wakeWord
           );
-          const execution = await executeAssistantCommand(res);
-          finalResult = { ...res, reply: execution.reply ?? res.reply };
-          finalLabel = execution.label;
+          endedWithTamam = commandEndedWithTamam;
+          if (clauses.length > 1) {
+            const workingCtx = buildContext(false);
+            const replies: string[] = [];
+            const labels: string[] = [];
+            let last: AgentResult | null = null;
+            for (const clause of clauses) {
+              const res = pickBestVoiceCommand([clause], workingCtx);
+              last = res;
+              const execution = await executeAssistantCommand(res);
+              if (execution.label) labels.push(execution.label);
+              replies.push(execution.reply ?? res.reply);
+              if (res.actionType === 'navigate' && res.section) workingCtx.activeSection = res.section;
+              if (res.actionType === 'open_youtube') workingCtx.activeSection = 'home';
+              if (execution.needsConfirmation) {
+                confirmationRequested = true;
+                break;
+              }
+            }
+            const base: AgentResult = last ?? {
+              actionType: 'answer_only',
+              reply: 'Komut anlaşılamadı.',
+            };
+            finalResult = {
+              ...base,
+              reply: replies.join(' '),
+              closeAssistant: Boolean(!confirmationRequested && (endedWithTamam || base.closeAssistant)),
+            };
+            finalLabel = labels.join(' · ');
+          } else {
+            const res = pickBestVoiceCommand(
+              alternatives.length > 0 ? alternatives : [clean],
+              buildContext(keepOpen && source === 'voice')
+            );
+            const execution = await executeAssistantCommand(res);
+            finalResult = { ...res, reply: execution.reply ?? res.reply };
+            finalLabel = execution.label;
+            confirmationRequested = Boolean(execution.needsConfirmation);
+          }
+          if (pending) {
+            finalResult = {
+              ...finalResult,
+              reply: `Önceki onay bekleyen işlem iptal edildi. ${finalResult.reply}`,
+            };
+          }
         }
 
         if (finalResult.speakRepliesToggle !== undefined) {
@@ -878,7 +1439,7 @@ export default function App() {
         setPendingIntent(finalResult.nextPendingIntent ?? null);
         setPendingClarify(finalResult.nextPendingClarifyText ?? null);
 
-        const shouldClose = Boolean(finalResult.closeAssistant || endedWithTamam);
+        const shouldClose = Boolean(!confirmationRequested && (finalResult.closeAssistant || endedWithTamam));
         if (shouldClose) {
           speakAssistantReply(finalResult.reply, () => closeVoiceAssistant());
         } else {
@@ -899,6 +1460,7 @@ export default function App() {
     [
       buildContext,
       closeVoiceAssistant,
+      executeConfirmedAction,
       executeAssistantCommand,
       speakAssistantReply,
       updateSettings,
@@ -941,17 +1503,39 @@ export default function App() {
     });
   }, [openVoiceAssistant]);
 
-  /* ---------------- Hardware Back while an overlay is open ---------------- */
-  useEffect(() => {
-    return registerOverlayBackHandler(() => {
-      if (assistantOpenRef.current) closeVoiceAssistant();
-      else if (playerItemRef.current) closePlayer();
-    });
-  }, [closePlayer, closeVoiceAssistant]);
+  /* ---------------- App-wide Back handling ---------------- */
+  const appBackHandlerRef = useRef(handleAppBack);
+  appBackHandlerRef.current = handleAppBack;
 
   useEffect(() => {
-    setNativeOverlayOpen(assistantOpen || Boolean(playerItem));
-  }, [assistantOpen, playerItem]);
+    const unregisterBackHandler = registerOverlayBackHandler(() => appBackHandlerRef.current());
+    const onPopState = () => {
+      if (isExitingRef.current) return;
+      try {
+        if (window.sessionStorage.getItem(YOUTUBE_TV_RETURN_KEY) === 'true') {
+          window.sessionStorage.removeItem(YOUTUBE_TV_RETURN_KEY);
+          setActiveSection('home');
+          setSettingsTab('general');
+          setOpenMenu(null);
+          window.history.pushState({ yilmaztubeApp: true }, '', window.location.href);
+          return;
+        }
+      } catch {
+        // Continue with the normal app Back behavior.
+      }
+      appBackHandlerRef.current();
+      window.history.pushState({ yilmaztubeApp: true }, '', window.location.href);
+    };
+
+    setNativeOverlayOpen(true);
+    window.history.pushState({ yilmaztubeApp: true }, '', window.location.href);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      unregisterBackHandler();
+      setNativeOverlayOpen(false);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
 
   /* ---------------- Global TV remote keys + D-pad ---------------- */
   useEffect(() => {
@@ -976,27 +1560,15 @@ export default function App() {
       if (isRemoteMicrophoneEvent(e, isTextInput)) {
         e.preventDefault();
         e.stopPropagation();
+        if (document.querySelector('[data-tv-scope="profile-lock"]')) return;
         if (assistantOpenRef.current) setMicKey((k) => k + 1);
         else openVoiceAssistant(true);
         return;
       }
 
       if (e.key === 'Escape' || e.key === 'BrowserBack' || e.key === 'GoBack') {
-        if (assistantOpenRef.current) {
-          e.preventDefault();
-          closeVoiceAssistant();
-          return;
-        }
-        if (playerItemRef.current) {
-          e.preventDefault();
-          closePlayer();
-          return;
-        }
-        if (!isTextInput) {
-          const sidebarFocus =
-            document.querySelector<HTMLElement>('.nv-sidebar [data-tv-focusable="true"]');
-          sidebarFocus?.focus();
-        }
+        e.preventDefault();
+        appBackHandlerRef.current();
         return;
       }
 
@@ -1005,17 +1577,27 @@ export default function App() {
       if (isTextInput || inputType === 'range') return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
 
-      const scope = assistantOpenRef.current
-        ? '[data-tv-scope="assistant"]'
-        : playerItemRef.current
-          ? '[data-tv-scope="player"]'
-          : undefined;
+      const sidebarActive = Boolean(document.activeElement?.closest('.nv-sidebar'));
+      const profileLockActive = Boolean(document.querySelector('[data-tv-scope="profile-lock"]'));
+      const exitConfirmationActive = Boolean(document.querySelector('[data-tv-scope="exit-confirm"]'));
+      const scope =
+        profileLockActive
+          ? '[data-tv-scope="profile-lock"]'
+          : exitConfirmationActive
+            ? '[data-tv-scope="exit-confirm"]'
+            : (dir === 'up' || dir === 'down') && sidebarActive
+              ? '.nv-sidebar'
+              : assistantOpenRef.current
+                ? '[data-tv-scope="assistant"]'
+                : playerItemRef.current
+                  ? '[data-tv-scope="player"]'
+                  : undefined;
       if (moveSpatialFocus(dir, scope)) e.preventDefault();
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closePlayer, closeVoiceAssistant, openVoiceAssistant]);
+  }, [openVoiceAssistant]);
 
   /* ---------------- Focus content on section change ---------------- */
   useEffect(() => {
@@ -1043,11 +1625,24 @@ export default function App() {
 
   const handleYouTubeChild = useCallback(
     (section: Exclude<SectionKey, 'settings'>) => {
-      setActiveSection(section);
-      setOpenMenu('youtube');
-      if (section === 'home') openYoutube();
+      if (section === 'users') {
+        setSettingsTab('users');
+        setActiveSection('settings');
+        setOpenMenu('settings');
+        return;
+      }
+      if (section === 'home') {
+        setActiveSection('home');
+        setOpenMenu(null);
+        return;
+      }
+      const route = YOUTUBE_TV_ROUTES[section];
+      if (route) {
+        setOpenMenu('youtube');
+        openYoutubeTv(route);
+      }
     },
-    [openYoutube]
+    [openYoutubeTv]
   );
 
   const handleSettingsChild = useCallback((tab: SettingsTab) => {
@@ -1057,26 +1652,37 @@ export default function App() {
   }, []);
 
   const handleNavigate = useCallback((section: SectionKey) => {
-    if (section === 'settings') setSettingsTab('general');
-    setActiveSection(section);
-    setOpenMenu(section === 'settings' ? 'settings' : 'youtube');
+    if (section === 'users') {
+      setSettingsTab('users');
+      setActiveSection('settings');
+    } else {
+      if (section === 'settings') setSettingsTab('general');
+      setActiveSection(section);
+    }
+    setOpenMenu(
+      section === 'settings' || section === 'users'
+        ? 'settings'
+        : section === 'home'
+          ? null
+          : 'youtube'
+    );
   }, []);
+  const profileLockTarget = users.find((user) => user.id === pendingUserId) ?? activeUser;
 
   return (
-    <div className="nv-app">
+    <div className="nv-app" data-theme={settings.theme}>
       <Sidebar
         activeSection={activeSection}
         settingsTab={settingsTab}
         openMenu={openMenu}
         menuLockEnabled={settings.menuLockEnabled}
-        activeUserName={activeUser.name}
-        activeUserColor={activeUser.color}
+        locked={activeUserLocked}
         onOpenMenu={setOpenMenu}
         onSelectYouTubeChild={handleYouTubeChild}
         onSelectSettingsChild={handleSettingsChild}
       />
 
-      <main className="nv-content">
+      <main className="nv-content" aria-hidden={activeUserLocked || undefined} inert={activeUserLocked}>
         <header className="nv-header">
           <div style={{ minWidth: 0 }}>
             <div className="nv-breadcrumb">{breadcrumb}</div>
@@ -1086,15 +1692,58 @@ export default function App() {
             <span className="nv-pill" aria-label={`Saat ${clock}`}>
               <Clock3 size={14} /> {clock}
             </span>
-            <span className="nv-pill">
-              <span
-                className="nv-avatar"
-                style={{ width: 22, height: 22, fontSize: 9.5, background: activeUser.color }}
+            <div className="nv-profile-switch">
+              <button
+                type="button"
+                data-tv-focusable="true"
+                className="nv-pill nv-profile-switch-trigger"
+                aria-label={`Kullanıcı değiştir. Geçerli kullanıcı: ${activeUser.name}`}
+                aria-expanded={userPickerOpen}
+                onClick={() => setUserPickerOpen((open) => !open)}
               >
-                {initialsOf(activeUser.name)}
-              </span>
-              {activeUser.name}
-            </span>
+                <span
+                  className="nv-avatar"
+                  style={{ width: 22, height: 22, fontSize: 9.5, background: activeUser.color }}
+                >
+                  {initialsOf(activeUser.name)}
+                </span>
+                {activeUser.name}
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              {userPickerOpen ? (
+                <div className="nv-profile-switch-menu" role="menu" aria-label="Kullanıcı seç">
+                  {users.map((user) => (
+                    <button
+                      key={user.id}
+                      type="button"
+                      role="menuitem"
+                      data-tv-focusable="true"
+                      className={`nv-profile-switch-option ${user.id === activeUser.id ? 'active' : ''}`}
+                      onClick={() => void selectUser(user.id)}
+                    >
+                      <span className="nv-avatar" style={{ background: user.color, width: 26, height: 26, fontSize: 10 }}>
+                        {initialsOf(user.name)}
+                      </span>
+                      <span>{user.name}</span>
+                      {user.passwordHash ? <LockKeyhole size={13} aria-label="Şifre korumalı" /> : null}
+                      {user.id === activeUser.id ? <Check size={14} aria-label="Geçerli kullanıcı" /> : null}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-tv-focusable="true"
+                    className="nv-profile-switch-manage"
+                    onClick={() => {
+                      setUserPickerOpen(false);
+                      handleNavigate('users');
+                    }}
+                  >
+                    <UsersIcon size={15} /> Profilleri yönet
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <button
               type="button"
               data-tv-focusable="true"
@@ -1133,6 +1782,7 @@ export default function App() {
               onToggleFavorite={toggleFavorite}
               onPickFiles={addFiles}
               onOpenYouTube={openYoutube}
+              pickFilesTrigger={filePickerRequest}
             />
           ) : null}
 
@@ -1158,26 +1808,133 @@ export default function App() {
             />
           ) : null}
 
-          {activeSection === 'users' ? (
-            <UsersView
-              users={users}
-              activeUserId={activeUser.id}
-              onSelectUser={selectUser}
-              onAddUser={addUser}
-              onDeleteUser={deleteUser}
-            />
-          ) : null}
-
           {activeSection === 'settings' ? (
-            <SettingsView
-              settings={settings}
-              activeTab={settingsTab}
-              onSelectTab={setSettingsTab}
-              onChange={updateSettings}
-            />
+            <>
+              <SettingsView
+                settings={settings}
+                activeTab={settingsTab}
+                onSelectTab={setSettingsTab}
+                onChange={updateSettings}
+              />
+              {settingsTab === 'users' ? (
+                <UsersView
+                  users={users}
+                  activeUser={activeUser}
+                  activeUserId={activeUser.id}
+                  onSelectUser={selectUser}
+                  onAddUser={addUser}
+                  onDeleteUser={deleteUser}
+                  onSetPassword={setUserPassword}
+                />
+              ) : null}
+            </>
           ) : null}
         </div>
       </main>
+
+      {exitConfirmationOpen ? (
+        <div className="nv-profile-lock-backdrop nv-exit-confirm-backdrop">
+          <section
+            className="nv-card nv-profile-lock-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="nv-exit-confirm-title"
+            data-tv-scope="exit-confirm"
+          >
+            <h2 id="nv-exit-confirm-title">Uygulamadan çıkılsın mı?</h2>
+            <p>YILMAZTUBE uygulamasından çıkmak istediğinizden emin misiniz?</p>
+            <div className="nv-row">
+              <button
+                type="button"
+                autoFocus
+                data-tv-focusable="true"
+                className="nv-btn nv-btn-primary"
+                onClick={confirmAppExit}
+              >
+                Çıkış yap
+              </button>
+              <button
+                type="button"
+                data-tv-focusable="true"
+                className="nv-btn"
+                onClick={() => setExitConfirmationOpen(false)}
+              >
+                Vazgeç
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {profileLockOpen ? (
+        <div className="nv-profile-lock-backdrop">
+          <section
+            className="nv-card nv-profile-lock-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nv-profile-lock-title"
+            data-tv-scope="profile-lock"
+          >
+            <span className="nv-stat-ico" aria-hidden="true">
+              <LockKeyhole size={22} />
+            </span>
+            <h2 id="nv-profile-lock-title">{profileLockTarget.name} profili kilitli</h2>
+            <p>Bu kullanıcıya geçmek için profil şifresini girin.</p>
+            <form onSubmit={submitProfileUnlock}>
+              <input
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                data-tv-focusable="true"
+                className="nv-input"
+                value={unlockPassword}
+                onChange={(event) => setUnlockPassword(event.target.value)}
+                placeholder="Şifre"
+                aria-label={`${profileLockTarget.name} profil şifresi`}
+              />
+              <div className="nv-row">
+                <button type="submit" data-tv-focusable="true" className="nv-btn nv-btn-primary" disabled={!unlockPassword}>
+                  Kilidi aç
+                </button>
+                {pendingUserId && pendingUserId !== activeUser.id && !activeUserLocked ? (
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    className="nv-btn"
+                    onClick={() => {
+                      setPendingUserId(null);
+                      setUnlockPassword('');
+                    }}
+                  >
+                    İptal
+                  </button>
+                ) : null}
+              </div>
+            </form>
+            {activeUserLocked ? (
+              <div className="nv-profile-lock-others">
+                <span>Başka kullanıcıyla devam et</span>
+                {users
+                  .filter((user) => user.id !== activeUser.id && (!user.passwordHash || unlockedUserIds.has(user.id)))
+                  .map((user) => (
+                    <button
+                      key={user.id}
+                      type="button"
+                      data-tv-focusable="true"
+                      className="nv-btn"
+                      onClick={() => {
+                        setPendingUserId(null);
+                        void selectUser(user.id);
+                      }}
+                    >
+                      {user.name}
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
 
       {playerItem ? (
         <PlayerOverlay

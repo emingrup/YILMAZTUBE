@@ -806,7 +806,7 @@ function matchDeterministicCommand(
     return {
       actionType: 'answer_only',
       reply:
-        'Ayarları açabilir, geçmişi veya sık kullanılanları temizleyebilir, videoyu sık kullanılanlara ekleyebilir, kaliteyi seçebilir, MP3 ya da MP4 indirebilir ve dilediğiniz dizi bölümünü açabilirim. Şimdi ne yapalım?',
+        'Ana sayfa, kitaplık, geçmiş, sık kullanılanlar, kullanıcı profilleri ve ayarlar arasında gezinebilirim; medya açıp oynatabilir, favorilere ekleyebilir, arayabilir, oynatmayı ve desteklenen ayarları yönetebilirim. Silme ve temizleme işlemlerinde önce onayınızı alırım. Bu uygulamada klasör yönetimi, şarkı tanıma veya çevrimiçi hesap girişi bulunmuyor.',
       expectingFollowUp: true,
       nextPendingIntent: 'conversation',
     };
@@ -814,8 +814,34 @@ function matchDeterministicCommand(
 
   // 3. Clear History & Clear Library (MUST precede navigation rules!)
   if (
+    /\b(kitaplik(?:tan|ta).*?(?:medya|video|ses|kayit).*?(?:sil|kaldir|cikar)|(?:medya|video|ses|kayit).*?(?:kitaplik(?:tan|ta)).*(?:sil|kaldir|cikar))\b/.test(
+      norm
+    )
+  ) {
+    return {
+      actionType: 'player_control',
+      playerCommand: 'remove_media',
+      index: extractOrdinalIndex(norm) ?? undefined,
+      reply: 'Medya kitaplıktan kaldırılmak üzere.',
+    };
+  }
+
+  if (
+    /\b(gecmisten|izleme gecmisinden)\b/.test(norm) &&
+    /\b(sil|kaldir|cikar)\b/.test(norm)
+  ) {
+    return {
+      actionType: 'player_control',
+      playerCommand: 'remove_history',
+      index: extractOrdinalIndex(norm) ?? undefined,
+      reply: 'Geçmiş kaydını kaldırmak üzereyim.',
+    };
+  }
+
+  if (
     /\b(gecmis\w*|izleme gecmis\w*|izlediklerim\w*)\b/.test(norm) &&
-    /\b(temizle|sil|sifirla|bosalt|kaldir|yok et)\b/.test(norm)
+    /\b(temizle|sil|sifirla|bosalt|kaldir|yok et)\b/.test(norm) &&
+    !/\b(gecmisten|izleme gecmisinden)\b/.test(norm)
   ) {
     return {
       actionType: 'player_control',
@@ -825,21 +851,51 @@ function matchDeterministicCommand(
   }
 
   if (
-    /\b(sik kullanilan\w*|favori\w*|kitaplik\w*|kitaplig\w*)\b/.test(norm) &&
+    /\b(sik kullanilan\w*|favori\w*)\b/.test(norm) &&
     /\b(temizle|sifirla|bosalt)\b/.test(norm)
   ) {
     return {
       actionType: 'player_control',
-      playerCommand: 'clear_library',
+      playerCommand: 'clear_favorites',
       reply: 'Sık kullanılanlar listeniz temizleniyor.',
     };
   }
 
-  if (/\b(tum\s+favorileri\s+sil|tum\s+sik\s+kullanilanlari\s+sil|kitapligi\s+sil)\b/.test(norm)) {
+  if (/\b(tum\s+favorileri\s+sil|tum\s+sik\s+kullanilanlari\s+sil)\b/.test(norm)) {
+    return {
+      actionType: 'player_control',
+      playerCommand: 'clear_favorites',
+      reply: 'Sık kullanılanlar listeniz temizleniyor.',
+    };
+  }
+
+  if (
+    /\b(kitaplik\w*|kitaplig\w*|yerel medyalar\w*|ekledigim medyalar\w*)\b/.test(norm) &&
+    /\b(temizle|sil|sifirla|bosalt|kaldir|yok et)\b/.test(norm)
+  ) {
     return {
       actionType: 'player_control',
       playerCommand: 'clear_library',
-      reply: 'Sık kullanılanlar listeniz temizleniyor.',
+      reply: 'Kitaplıktaki yerel medya kaldırılmak üzere.',
+    };
+  }
+
+  if (/\b(medya ekle|medya ac|dosya sec|dosya ac|video ekle|ses dosyasi ekle)\b/.test(norm)) {
+    return {
+      actionType: 'open_file_picker',
+      reply: 'Medya seçicisi açılıyor.',
+    };
+  }
+
+  if (
+    /\b(gecmisten|izleme gecmisinden)\b/.test(norm) &&
+    /\b(sil|kaldir|cikar)\b/.test(norm)
+  ) {
+    return {
+      actionType: 'player_control',
+      playerCommand: 'remove_history',
+      index: extractOrdinalIndex(norm) ?? undefined,
+      reply: 'Geçmiş kaydını kaldırmak üzereyim.',
     };
   }
 
@@ -942,6 +998,19 @@ function matchDeterministicCommand(
 
   // 4. Save / Remove from Favorites (works inside player OR on listed cards; asks Q&A if ambiguous)
   if (
+    /\b(kitapliktan.*(?:medya|video|ses|kayit).*?(?:sil|kaldir|cikar)|(?:medya|video|ses|kayit).*(?:kitapliktan).*(?:sil|kaldir|cikar))\b/.test(
+      norm
+    )
+  ) {
+    return {
+      actionType: 'player_control',
+      playerCommand: 'remove_media',
+      index: extractOrdinalIndex(norm) ?? undefined,
+      reply: 'Medya kitaplıktan kaldırılmak üzere.',
+    };
+  }
+
+  if (
     /\b(sik kullanilanlara ekle|sik kullanilanlara al|sik kullanilanlara kaydet|favorilere ekle|favoriye ekle|favoriye al|kitapliga ekle|kitapliga kaydet|begen|videoyu kaydet)\b/.test(
       norm
     )
@@ -1008,7 +1077,47 @@ function matchDeterministicCommand(
     };
   }
 
-  // 5. Account / User Login / Profile commands
+  // 5. Local user profile commands
+  const createProfileMatch =
+    cleanedRaw.match(/^(?:yeni\s+)?(?:profil|kullan[ıi]c[ıi])\s+(?:olu[şs]tur|ekle|yarat)\s+(.+)$/i) ??
+    cleanedRaw.match(/^(.+?)\s+(?:adlı\s+)?(?:profil|kullan[ıi]c[ıi])(?:i|ı|u|ü)?\s+(?:olu[şs]tur|ekle|yarat)$/i);
+  if (createProfileMatch?.[1]?.trim()) {
+    const accountName = createProfileMatch[1].trim();
+    return {
+      actionType: 'account',
+      accountAction: 'create_profile',
+      accountName,
+      reply: `"${accountName}" profili oluşturuluyor.`,
+    };
+  }
+
+  const selectProfileMatch =
+    cleanedRaw.match(/^(?:profil|kullan[ıi]c[ıi])\s+(.+?)\s+(?:se[çc]|aktif et|kullan)$/i) ??
+    cleanedRaw.match(/^(.+?)\s+(?:profilini|profil|kullan[ıi]c[ıi]s[ıi]n[ıi])\s+(?:se[çc]|aktif et|kullan)$/i);
+  if (selectProfileMatch?.[1]?.trim()) {
+    const accountName = selectProfileMatch[1].trim();
+    return {
+      actionType: 'account',
+      accountAction: 'select_profile',
+      accountName,
+      reply: `"${accountName}" profili seçiliyor.`,
+    };
+  }
+
+  const deleteProfileMatch =
+    cleanedRaw.match(/^(?:profil|kullan[ıi]c[ıi])\s+(.+?)\s+(?:sil|kald[ıi]r)$/i) ??
+    cleanedRaw.match(/^(.+?)\s+(?:profilini|profil|kullan[ıi]c[ıi]s[ıi]n[ıi])\s+(?:sil|kald[ıi]r)$/i);
+  if (deleteProfileMatch?.[1]?.trim()) {
+    const accountName = deleteProfileMatch[1].trim();
+    return {
+      actionType: 'account',
+      accountAction: 'delete_profile',
+      accountName,
+      reply: `"${accountName}" profilini silmek istiyor.`,
+    };
+  }
+
+  // The app has local profiles, not an online sign-in session.
   if (
     /\b(kullanici girisi|giris yap|oturum ac|hesap girisi|hesap ac|profil ac|profili goster|kullanici hesabi|hesabim|oturumum)\b/.test(
       norm
@@ -1016,8 +1125,8 @@ function matchDeterministicCommand(
   ) {
     return {
       actionType: 'account',
-      accountAction: 'open_login',
-      reply: 'Kullanıcı giriş ekranı açılıyor.',
+      accountAction: 'open_profile',
+      reply: 'Yerel profiller açılıyor.',
     };
   }
 
@@ -1032,6 +1141,29 @@ function matchDeterministicCommand(
   // 6. Engine Settings commands (must be checked BEFORE generic navigation so "reklam engelleyici ayarını kapat" never opens Settings instead!)
   const wantsEnable = /\b(ac|acik|etkin|etkinlestir|aktif|baslat|engelle)\b/.test(norm);
   const wantsDisable = /\b(kapat|kapali|devre disi|durdur|iptal|kaldir|pasif)\b/.test(norm);
+
+  if (/\b(kirmizi|blue|mavi|violet|mor|gold|altin|tema)\b/.test(norm) && /\b(tema|temayi|tema yap|temaya|metalik)\b/.test(norm)) {
+    const theme = /\bmavi\b/.test(norm) || /\bblue\b/.test(norm)
+      ? 'blue-metal'
+      : /\bmor\b/.test(norm) || /\bviolet\b/.test(norm)
+        ? 'violet-metal'
+        : /\baltin\b/.test(norm) || /\bgold\b/.test(norm)
+          ? 'gold-metal'
+          : 'red-metal';
+    const label = theme === 'blue-metal'
+      ? 'Mavi Metal'
+      : theme === 'violet-metal'
+        ? 'Mor Metal'
+        : theme === 'gold-metal'
+          ? 'Altın Metal'
+          : 'Kırmızı Metal';
+    return {
+      actionType: 'update_setting',
+      settingKey: 'theme',
+      settingTheme: theme,
+      reply: `${label} teması seçildi.`,
+    };
+  }
 
   if (/\b(reklam|adblock)\b/.test(norm) && (wantsEnable || wantsDisable)) {
     const val = !wantsDisable;
@@ -1107,7 +1239,64 @@ function matchDeterministicCommand(
     };
   }
 
+  if (/\b(ornek medy\w*|demo medy\w*)\b/.test(norm) && (wantsEnable || wantsDisable)) {
+    const val = !wantsDisable;
+    return {
+      actionType: 'update_setting',
+      settingKey: 'showDemoItems',
+      settingBool: val,
+      reply: `Örnek medya ${val ? 'gösterilecek' : 'gizlenecek'}.`,
+    };
+  }
+
+  if (/\b(oynatmaya devam|kaldigim yerden devam|izlemeye devam)\b/.test(norm) && (wantsEnable || wantsDisable)) {
+    const val = !wantsDisable;
+    return {
+      actionType: 'update_setting',
+      settingKey: 'resumePlayback',
+      settingBool: val,
+      reply: `Kaldığınız yerden devam etme ${val ? 'açıldı' : 'kapatıldı'}.`,
+    };
+  }
+
+  if (/\b(splash|acilis ekrani)\b/.test(norm)) {
+    const seconds = extractSeconds(norm, 2);
+    const durationMs = /\b(kapat|kapali|iptal)\b/.test(norm) ? 0 : Math.min(seconds, 10) * 1000;
+    return {
+      actionType: 'update_setting',
+      settingKey: 'splashDurationMs',
+      settingNumber: durationMs,
+      reply: durationMs === 0
+        ? 'Açılış ekranı kapatılıyor.'
+        : `Açılış ekranı ${durationMs / 1000} saniyeye ayarlanıyor.`,
+    };
+  }
+
   // 7. App-wide Section Navigation (after clear/save/settings rules)
+  if (
+    /\b(oynatici ayarlar\w*|oynatici tercihler\w*)\b/.test(norm) ||
+    (/\b(oynatici)\b/.test(norm) && /\b(ayar|tercih|sekme|ac)\b/.test(norm))
+  ) {
+    return {
+      actionType: 'navigate',
+      section: 'settings',
+      settingsTab: 'player',
+      reply: 'Oynatıcı ayarları açılıyor.',
+    };
+  }
+
+  if (
+    /\b(asistan ayarlar\w*|asistan tercih\w*|sesli asistan ayarlar\w*)\b/.test(norm) ||
+    (/\b(asistan)\b/.test(norm) && /\b(ayar|tercih|sekme)\b/.test(norm))
+  ) {
+    return {
+      actionType: 'navigate',
+      section: 'settings',
+      settingsTab: 'assistant',
+      reply: 'Asistan ayarları açılıyor.',
+    };
+  }
+
   if (
     /\b(ayar|ayarlar|ayarlari|ayarlara|ayarlarim|motor ayar\w*|tercihler\w*)\b/.test(norm) &&
     !/\b(reklam|ses koruma|sponsor|nonstop|menu kilid|kalite|indirme|uyandirma|tam ekran|faster)\b/.test(

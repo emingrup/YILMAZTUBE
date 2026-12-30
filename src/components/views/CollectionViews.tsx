@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { History, Music2, Play, Star, UserPlus, Users, Video, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, History, LockKeyhole, Music2, Play, Star, UserPlus, Users, Video, X } from 'lucide-react';
 import type { MediaItem, HistoryEntry, UserProfile } from '../../lib/store';
 import { USER_COLORS } from '../../lib/store';
 import { MediaCard } from '../MediaCard';
@@ -155,10 +155,12 @@ export function FavoritesView({
 
 interface UsersViewProps {
   users: UserProfile[];
+  activeUser: UserProfile;
   activeUserId: string | null;
   onSelectUser: (id: string) => void;
   onAddUser: (name: string) => void;
   onDeleteUser: (id: string) => void;
+  onSetPassword: (id: string, password: string | null) => Promise<boolean>;
 }
 
 function initialsOf(name: string): string {
@@ -172,12 +174,19 @@ function initialsOf(name: string): string {
 
 export function UsersView({
   users,
+  activeUser,
   activeUserId,
   onSelectUser,
   onAddUser,
   onDeleteUser,
+  onSetPassword,
 }: UsersViewProps) {
   const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+
+  useEffect(() => {
+    setPassword('');
+  }, [activeUserId]);
 
   const submit = () => {
     const clean = name.trim();
@@ -214,6 +223,54 @@ export function UsersView({
         </form>
       </div>
 
+      <section className="nv-card nv-opt-card nv-profile-password">
+        <div className="nv-opt-head">
+          <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+            <LockKeyhole size={17} />
+          </span>
+          <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+            {activeUser.name} · Şifre koruması
+          </div>
+          <span className="nv-opt-status">{activeUser.passwordHash ? 'Açık' : 'Kapalı'}</span>
+        </div>
+        <form
+          className="nv-row"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (!password) return;
+            if (await onSetPassword(activeUser.id, password)) setPassword('');
+          }}
+        >
+          <input
+            type="password"
+            autoComplete="new-password"
+            data-tv-focusable="true"
+            className="nv-input"
+            value={password}
+            maxLength={128}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder={activeUser.passwordHash ? 'Yeni şifre' : 'Şifre belirle'}
+            aria-label={`${activeUser.name} için şifre`}
+          />
+          <button type="submit" data-tv-focusable="true" className="nv-btn nv-btn-primary" disabled={!password}>
+            <Check size={15} /> {activeUser.passwordHash ? 'Şifreyi güncelle' : 'Şifre uygula'}
+          </button>
+          {activeUser.passwordHash ? (
+            <button
+              type="button"
+              data-tv-focusable="true"
+              className="nv-btn nv-btn-danger-ghost"
+              onClick={() => void onSetPassword(activeUser.id, null)}
+            >
+              Şifreyi kaldır
+            </button>
+          ) : null}
+        </form>
+        <p className="nv-note">
+          Şifre bu cihazdaki profiller arası geçişi korur. Profil verileri bu tarayıcıda yerel olarak saklanır.
+        </p>
+      </section>
+
       {users.length === 0 ? (
         <div className="nv-empty">
           <span className="nv-empty-ico" aria-hidden="true">
@@ -234,6 +291,7 @@ export function UsersView({
                   <div className="nv-user-name" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     {user.name}
                     {active ? <span className="nv-badge">Aktif</span> : null}
+                    {user.passwordHash ? <LockKeyhole size={14} aria-label="Şifre korumalı profil" /> : null}
                   </div>
                 </div>
                 <div className="nv-row" style={{ flexWrap: 'nowrap' }}>
