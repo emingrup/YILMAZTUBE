@@ -207,11 +207,24 @@ class MainActivity : ComponentActivity() {
                     .background(ComposeColor(0xFF0B0E15))
             ) {
                 YilmazTubeScreen(
+                    appEntryUrl = APP_ENTRY_URL,
                     onWebViewReady = { view ->
                         webView = view
                         view.addJavascriptInterface(NativeVoiceBridge(), "NovaNativeVoice")
                         view.addJavascriptInterface(NativeBridge(), "NovaNative")
                         view.requestFocus()
+                    },
+                    isYoutubeTvPageOpen = { youtubeTvPageOpen },
+                    onWebPageStarted = { url ->
+                        appPageActive = url?.startsWith("https://appassets.androidplatform.net/") == true
+                    },
+                    onAppPageLoaded = { view ->
+                        appPageActive = true
+                        youtubeTvPageOpen = false
+                        if (clearHistoryOnAppLoad) {
+                            view.clearHistory()
+                            clearHistoryOnAppLoad = false
+                        }
                     },
                     onPageReady = {
                         pageLoaded = true
@@ -676,7 +689,11 @@ private fun SplashScreenImage() {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun YilmazTubeScreen(
+    appEntryUrl: String,
     onWebViewReady: (WebView) -> Unit,
+    isYoutubeTvPageOpen: () -> Boolean,
+    onWebPageStarted: (String?) -> Unit,
+    onAppPageLoaded: (WebView) -> Unit,
     onPageReady: () -> Unit,
     onAttachContainer: (FrameLayout) -> Unit,
     onShowCustomView: (View, WebChromeClient.CustomViewCallback) -> Unit,
@@ -720,7 +737,7 @@ private fun YilmazTubeScreen(
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                         super.onPageStarted(view, url, favicon)
-                        appPageActive = url?.startsWith("https://appassets.androidplatform.net/") == true
+                        onWebPageStarted(url)
                     }
 
                     private fun handleExternalUri(uri: Uri): Boolean {
@@ -731,7 +748,7 @@ private fun YilmazTubeScreen(
                         if (scheme == "https" || scheme == "http") {
                             val host = uri.host?.lowercase() ?: ""
                             if (
-                                youtubeTvPageOpen &&
+                                isYoutubeTvPageOpen() &&
                                 (host == "youtube.com" ||
                                     host.endsWith(".youtube.com") ||
                                     host == "accounts.google.com" ||
@@ -785,12 +802,7 @@ private fun YilmazTubeScreen(
                     override fun onPageFinished(view: WebView, url: String?) {
                         super.onPageFinished(view, url)
                         if (url?.startsWith("https://appassets.androidplatform.net") == true) {
-                            appPageActive = true
-                            youtubeTvPageOpen = false
-                            if (clearHistoryOnAppLoad) {
-                                view.clearHistory()
-                                clearHistoryOnAppLoad = false
-                            }
+                            onAppPageLoaded(view)
                             onPageReady()
                         }
                     }
@@ -810,7 +822,7 @@ private fun YilmazTubeScreen(
                     }
                 }
 
-                loadUrl(APP_ENTRY_URL)
+                loadUrl(appEntryUrl)
             }
 
             val fullscreenLayer = FrameLayout(context).apply {
