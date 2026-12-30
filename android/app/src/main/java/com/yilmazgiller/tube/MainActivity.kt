@@ -310,6 +310,8 @@ class MainActivity : ComponentActivity() {
                         view.requestFocus()
                     },
                     isYoutubePageOpen = { youtubePageOpen },
+                    shouldBlockYouTubeAdRequest =
+                        youtubeTvExtensionManager::shouldBlockYouTubeAdRequest,
                     onWebPageStarted = { url ->
                         appPageActive = url?.startsWith("https://appassets.androidplatform.net/") == true
                     },
@@ -966,6 +968,7 @@ private fun YilmazTubeScreen(
     appEntryUrl: String,
     onWebViewReady: (WebView) -> Unit,
     isYoutubePageOpen: () -> Boolean,
+    shouldBlockYouTubeAdRequest: (Uri) -> Boolean,
     onWebPageStarted: (String?) -> Unit,
     onAppPageLoaded: (WebView) -> Unit,
     onYoutubePageLoaded: (WebView, String?) -> Unit,
@@ -1065,7 +1068,7 @@ private fun YilmazTubeScreen(
                         view: WebView,
                         request: WebResourceRequest
                     ): WebResourceResponse? {
-                        if (youtubeTvExtensionManager.shouldBlockYouTubeAdRequest(request.url)) {
+                        if (shouldBlockYouTubeAdRequest(request.url)) {
                             return WebResourceResponse(
                                 "text/plain",
                                 "UTF-8",
