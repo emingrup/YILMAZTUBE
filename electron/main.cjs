@@ -16,9 +16,30 @@ let chromeExtensionConfig = { path: null, enabled: false };
 let loadedChromeExtension = null;
 let chromeExtensionInfo = null;
 let chromeExtensionError = null;
+let storeExtensionConfigs = {};
+const loadedStoreExtensions = new Map();
+const storeExtensionInfos = new Map();
+const storeExtensionErrors = new Map();
 
 const YOUTUBE_TV_EXTENSION_ID = 'jldjbkccldgbegjpggphaeikombjmnkh';
 const YOUTUBE_TV_HOST_PERMISSION = '*://*.youtube.com/tv*';
+const CHROME_STORE_EXTENSIONS = [
+  {
+    id: 'nmgpnfccjfjhdenioncabecepjcmdnjg',
+    name: 'FasterWeb',
+    description: 'Web sayfalarını önceden yükleyerek gezinmeyi hızlandırır.',
+  },
+  {
+    id: 'nlkaejimjacpillmajjnopmpbkbnocid',
+    name: 'YouTube NonStop',
+    description: 'YouTube oynatımının hareketsizlikte durmasını engeller.',
+  },
+  {
+    id: 'cmedhionkhpnakcndndgjdbohmhepckk',
+    name: 'Adblock for YouTube™',
+    description: 'YouTube reklamlarını engellemeye yönelik uzantı.',
+  },
+];
 const MAX_EXTENSION_PACKAGE_BYTES = 5 * 1024 * 1024;
 const MAX_EXTENSION_UNPACKED_BYTES = 10 * 1024 * 1024;
 const YOUTUBE_PAGE_LAYOUT_SCRIPT = `(() => {
@@ -76,8 +97,20 @@ function chromeExtensionConfigPath() {
   return path.join(app.getPath('userData'), 'chrome-extension.json');
 }
 
+function chromeStoreExtensionsConfigPath() {
+  return path.join(app.getPath('userData'), 'chrome-store-extensions.json');
+}
+
 async function saveChromeExtensionConfig(config) {
   const filePath = chromeExtensionConfigPath();
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const temporaryPath = `${filePath}.tmp`;
+  await fs.writeFile(temporaryPath, JSON.stringify(config), { mode: 0o600 });
+  await fs.rename(temporaryPath, filePath);
+}
+
+async function saveChromeStoreExtensionsConfig(config) {
+  const filePath = chromeStoreExtensionsConfigPath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.tmp`;
   await fs.writeFile(temporaryPath, JSON.stringify(config), { mode: 0o600 });
@@ -106,7 +139,40 @@ async function inspectChromeExtension(folderPath) {
     throw new Error('Uzantı manifest.json dosyasında ad ve sürüm bulunmalıdır.');
   }
 
-  return { path: resolvedPath, name: manifest.name, version: manifest.version };
+  const readStringArray = (value, label) => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
+      throw new Error(`Uzantı manifest.json içindeki ${label} listesi geçersiz.`);
+    }
+    return value;
+  };
+  const contentScripts = manifest.content_scripts ?? [];
+  if (
+    !Array.isArray(contentScripts) ||
+    contentScripts.some(
+      (script) => !script || typeof script !== 'object' || Array.isArray(script)
+    )
+  ) {
+    throw new Error('Uzantı manifest.json içindeki content_scripts listesi geçersiz.');
+  }
+  const contentScriptMatches = contentScripts.flatMap((script, index) =>
+    readStringArray(script.matches, `content_scripts[${index}].matches`)
+  );
+
+  return {
+    path: resolvedPath,
+    name: manifest.name,
+    version: manifest.version,
+    permissions: [
+      ...readStringArray(manifest.permissions, 'permissions'),
+      ...readStringArray(manifest.optional_permissions, 'optional_permissions'),
+    ],
+    hostPermissions: [
+      ...readStringArray(manifest.host_permissions, 'host_permissions'),
+      ...readStringArray(manifest.optional_host_permissions, 'optional_host_permissions'),
+      ...contentScriptMatches,
+    ],
+  };
 }
 
 function readProtoFields(buffer) {
@@ -154,7 +220,7 @@ function readProtoFields(buffer) {
   return fields;
 }
 
-function getCrx3Payload(crx) {
+function getCrx3Payload(crx, expectedExtensionId = YOUTUBE_TV_EXTENSION_ID) {
   if (
     crx.length < 12 ||
     crx.toString('ascii', 0, 4) !== 'Cr24' ||
@@ -184,7 +250,7 @@ function getCrx3Payload(crx) {
       .map((byte) => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 0x0f)))
       .join('');
   const packageId = encodeId(crxId);
-  if (packageId !== YOUTUBE_TV_EXTENSION_ID) {
+  if (packageId !== expectedExtensionId) {
     throw new Error('İndirilen uzantının kimliği istenen Chrome Web Store kimliğiyle eşleşmiyor.');
   }
 
@@ -208,7 +274,7 @@ function getCrx3Payload(crx) {
       const signature = proofFields.find((field) => field.number === 2 && field.wireType === 2)?.value;
       if (!publicKey || !signature) return false;
       const keyId = crypto.createHash('sha256').update(publicKey).digest().subarray(0, 16);
-      if (encodeId(keyId) !== YOUTUBE_TV_EXTENSION_ID) return false;
+      if (encodeId(keyId) !== expectedExtensionId) return false;
       try {
         const key = crypto.createPublicKey({ key: publicKey, format: 'der', type: 'spki' });
         return crypto.verify('sha256', signedMessage, key, signature);
@@ -220,12 +286,12 @@ function getCrx3Payload(crx) {
   return zip;
 }
 
-async function downloadYoutubeTvExtension() {
+async function downloadChromeStoreExtension(extensionId) {
   const url = new URL('https://clients2.google.com/service/update2/crx');
   url.searchParams.set('response', 'redirect');
   url.searchParams.set('prodversion', process.versions.chrome || '120.0.0.0');
   url.searchParams.set('acceptformat', 'crx3');
-  url.searchParams.set('x', `id=${YOUTUBE_TV_EXTENSION_ID}&installsource=ondemand&uc`);
+  url.searchParams.set('x', `id=${extensionId}&installsource=ondemand&uc`);
 
   const signal = AbortSignal.timeout(30000);
   let response = await fetch(url, { redirect: 'manual', signal });
@@ -349,8 +415,8 @@ async function installYoutubeTvExtension() {
     throw new Error('Yeni uzantı eklemeden önce etkin uzantıyı kaldırın.');
   }
 
-  const crx = await downloadYoutubeTvExtension();
-  const zip = getCrx3Payload(crx);
+  const crx = await downloadChromeStoreExtension(YOUTUBE_TV_EXTENSION_ID);
+  const zip = getCrx3Payload(crx, YOUTUBE_TV_EXTENSION_ID);
   const extensionRoot = path.join(app.getPath('userData'), 'extensions');
   await fs.mkdir(extensionRoot, { recursive: true });
   const stagingRoot = await fs.mkdtemp(path.join(extensionRoot, '.youtube-tv-on-pc-'));
@@ -523,6 +589,216 @@ ipcMain.handle('chrome-extensions:remove', async (event) => {
   return getChromeExtensionStatus();
 });
 
+function getChromeStoreExtensionDefinition(extensionId) {
+  const definition = CHROME_STORE_EXTENSIONS.find((extension) => extension.id === extensionId);
+  if (!definition) throw new Error('Bu Chrome Web Store uzantısına izin verilmiyor.');
+  return definition;
+}
+
+function getChromeStoreExtensionsStatus() {
+  return CHROME_STORE_EXTENSIONS.map((definition) => {
+    const config = storeExtensionConfigs[definition.id];
+    const info = storeExtensionInfos.get(definition.id);
+    return {
+      ...definition,
+      supported: true,
+      installed: Boolean(config?.installed && info),
+      enabled: Boolean(config?.enabled && loadedStoreExtensions.has(definition.id)),
+      version: info?.version ?? null,
+      permissions: info?.permissions ?? [],
+      hostPermissions: info?.hostPermissions ?? [],
+      error: storeExtensionErrors.get(definition.id) ?? null,
+    };
+  });
+}
+
+async function installChromeStoreExtension(extensionId) {
+  getChromeStoreExtensionDefinition(extensionId);
+  if (storeExtensionConfigs[extensionId]?.installed) {
+    return getChromeStoreExtensionsStatus();
+  }
+
+  const crx = await downloadChromeStoreExtension(extensionId);
+  const zip = getCrx3Payload(crx, extensionId);
+  const extensionRoot = path.join(app.getPath('userData'), 'chrome-store-extensions');
+  await fs.mkdir(extensionRoot, { recursive: true, mode: 0o700 });
+  const stagingRoot = await fs.mkdtemp(path.join(extensionRoot, `.${extensionId}-`));
+  const unpackedPath = path.join(stagingRoot, 'unpacked');
+  const installPath = path.join(extensionRoot, extensionId);
+
+  try {
+    await extractExtensionZip(zip, unpackedPath);
+    const info = await inspectChromeExtension(unpackedPath);
+    await fs.rm(installPath, { recursive: true, force: true });
+    await fs.rename(unpackedPath, installPath);
+    const nextConfig = {
+      ...storeExtensionConfigs,
+      [extensionId]: { installed: true, enabled: false },
+    };
+    try {
+      await saveChromeStoreExtensionsConfig(nextConfig);
+    } catch (error) {
+      await fs.rm(installPath, { recursive: true, force: true });
+      throw error;
+    }
+    storeExtensionConfigs = nextConfig;
+    storeExtensionInfos.set(extensionId, info);
+    storeExtensionErrors.delete(extensionId);
+    return getChromeStoreExtensionsStatus();
+  } finally {
+    await fs.rm(stagingRoot, { recursive: true, force: true });
+  }
+}
+
+async function setChromeStoreExtensionEnabled(extensionId, enabled) {
+  getChromeStoreExtensionDefinition(extensionId);
+  if (typeof enabled !== 'boolean') throw new TypeError('Etkinlik değeri doğru/yanlış olmalıdır.');
+  const config = storeExtensionConfigs[extensionId];
+  if (!config?.installed) throw new Error('Önce uzantıyı uygulamaya yükleyin.');
+  const loaded = loadedStoreExtensions.get(extensionId);
+  if (enabled === Boolean(loaded)) return getChromeStoreExtensionsStatus();
+
+  if (enabled) {
+    if (loadedChromeExtension?.id === extensionId) {
+      throw new Error('Bu uzantı zaten özel klasör yöneticisinde yüklü; önce oradan kaldırın.');
+    }
+    const extensionPath = path.join(
+      app.getPath('userData'),
+      'chrome-store-extensions',
+      extensionId
+    );
+    const info = await inspectChromeExtension(extensionPath);
+    const extension = await session.defaultSession.loadExtension(info.path);
+    const nextConfig = {
+      ...storeExtensionConfigs,
+      [extensionId]: { installed: true, enabled: true },
+    };
+    try {
+      await saveChromeStoreExtensionsConfig(nextConfig);
+    } catch (error) {
+      session.defaultSession.removeExtension(extension.id);
+      throw error;
+    }
+    loadedStoreExtensions.set(extensionId, extension);
+    storeExtensionConfigs = nextConfig;
+    storeExtensionInfos.set(extensionId, {
+      ...info,
+      name: extension.name || info.name,
+      version: extension.version || info.version,
+    });
+    storeExtensionErrors.delete(extensionId);
+  } else {
+    const nextConfig = {
+      ...storeExtensionConfigs,
+      [extensionId]: { installed: true, enabled: false },
+    };
+    await saveChromeStoreExtensionsConfig(nextConfig);
+    storeExtensionConfigs = nextConfig;
+    if (loaded) session.defaultSession.removeExtension(loaded.id);
+    loadedStoreExtensions.delete(extensionId);
+  }
+  return getChromeStoreExtensionsStatus();
+}
+
+async function removeChromeStoreExtension(extensionId) {
+  getChromeStoreExtensionDefinition(extensionId);
+  const nextConfig = { ...storeExtensionConfigs };
+  delete nextConfig[extensionId];
+  await saveChromeStoreExtensionsConfig(nextConfig);
+  storeExtensionConfigs = nextConfig;
+  const loaded = loadedStoreExtensions.get(extensionId);
+  if (loaded) session.defaultSession.removeExtension(loaded.id);
+  loadedStoreExtensions.delete(extensionId);
+  storeExtensionInfos.delete(extensionId);
+  storeExtensionErrors.delete(extensionId);
+  await fs.rm(
+    path.join(app.getPath('userData'), 'chrome-store-extensions', extensionId),
+    { recursive: true, force: true }
+  );
+  return getChromeStoreExtensionsStatus();
+}
+
+async function initializeChromeStoreExtensions() {
+  try {
+    const saved = JSON.parse(await fs.readFile(chromeStoreExtensionsConfigPath(), 'utf8'));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      throw new Error('Chrome Web Store uzantı ayarları geçersiz.');
+    }
+    storeExtensionConfigs = Object.fromEntries(
+      CHROME_STORE_EXTENSIONS.flatMap(({ id }) => {
+        const config = saved[id];
+        return config &&
+          typeof config.installed === 'boolean' &&
+          typeof config.enabled === 'boolean' &&
+          config.installed
+          ? [[id, { installed: true, enabled: config.enabled }]]
+          : [];
+      })
+    );
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.error('Could not read Chrome Web Store extension settings:', error);
+      for (const { id } of CHROME_STORE_EXTENSIONS) {
+        storeExtensionErrors.set(id, error.message || 'Uzantı ayarları okunamadı.');
+      }
+    }
+    return;
+  }
+
+  let configChanged = false;
+  for (const { id } of CHROME_STORE_EXTENSIONS) {
+    const config = storeExtensionConfigs[id];
+    if (!config) continue;
+    try {
+      const extensionPath = path.join(
+        app.getPath('userData'),
+        'chrome-store-extensions',
+        id
+      );
+      const info = await inspectChromeExtension(extensionPath);
+      storeExtensionInfos.set(id, info);
+      if (config.enabled) {
+        if (loadedChromeExtension?.id === id) {
+          throw new Error('Aynı uzantı başka bir uzantı yöneticisinde zaten yüklü.');
+        }
+        const extension = await session.defaultSession.loadExtension(info.path);
+        loadedStoreExtensions.set(id, extension);
+        storeExtensionInfos.set(id, {
+          ...info,
+          name: extension.name || info.name,
+          version: extension.version || info.version,
+        });
+      }
+    } catch (error) {
+      storeExtensionErrors.set(id, error.message || 'Chrome Web Store uzantısı yüklenemedi.');
+      storeExtensionConfigs[id] = { installed: false, enabled: false };
+      configChanged = true;
+      console.error(`Could not load Chrome Web Store extension ${id}:`, error);
+    }
+  }
+  if (configChanged) await saveChromeStoreExtensionsConfig(storeExtensionConfigs);
+}
+
+ipcMain.handle('chrome-store-extensions:get-status', (event) => {
+  assertTrustedRenderer(event);
+  return getChromeStoreExtensionsStatus();
+});
+
+ipcMain.handle('chrome-store-extensions:install', (event, extensionId) => {
+  assertTrustedRenderer(event);
+  return installChromeStoreExtension(extensionId);
+});
+
+ipcMain.handle('chrome-store-extensions:set-enabled', (event, extensionId, enabled) => {
+  assertTrustedRenderer(event);
+  return setChromeStoreExtensionEnabled(extensionId, enabled);
+});
+
+ipcMain.handle('chrome-store-extensions:remove', (event, extensionId) => {
+  assertTrustedRenderer(event);
+  return removeChromeStoreExtension(extensionId);
+});
+
 function findFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -594,6 +870,7 @@ function stopLocalServer() {
 
 async function createWindow() {
   await initializeChromeExtension();
+  await initializeChromeStoreExtensions();
   const port = await findFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   appOrigin = new URL(baseUrl).origin;

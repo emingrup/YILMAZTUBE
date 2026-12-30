@@ -24,13 +24,20 @@ import type { SettingsTab } from '../../lib/nav';
 import { SETTINGS_TITLES } from '../../lib/nav';
 import type {
   ChromeExtensionStatus,
+  ChromeStoreExtensionStatus,
   DesktopExtensionBridge,
 } from '../../lib/desktopExtensions';
+import { CHROME_STORE_EXTENSION_CATALOG } from '../../lib/desktopExtensions';
 import {
   getNativeYoutubeTvExtensionStatus,
+  getNativeInjectedChromeExtensionsStatus,
+  hasNativeInjectedChromeExtensionsBridge,
   hasNativeYoutubeTvExtensionBridge,
+  installNativeInjectedChromeExtension,
   installNativeYoutubeTvExtension,
+  removeNativeInjectedChromeExtension,
   removeNativeYoutubeTvExtension,
+  setNativeInjectedChromeExtensionEnabled,
   setNativeYoutubeTvExtensionEnabled,
 } from '../../lib/nativeVoiceBridge';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
@@ -150,10 +157,18 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
   });
   const [chromeExtensionBusy, setChromeExtensionBusy] = useState(false);
   const [chromeExtensionError, setChromeExtensionError] = useState<string | null>(null);
+  const [storeExtensionStatuses, setStoreExtensionStatuses] = useState<
+    ChromeStoreExtensionStatus[]
+  >([]);
+  const [storeExtensionBusyId, setStoreExtensionBusyId] = useState<string | null>(null);
+  const [storeExtensionError, setStoreExtensionError] = useState<string | null>(null);
   const [desktopExtensionBridge] = useState(() =>
     typeof window === 'undefined' ? undefined : window.yilmazTubeDesktop
   );
   const [nativeExtensionSupported] = useState(hasNativeYoutubeTvExtensionBridge);
+  const [nativeInjectedExtensionSupported] = useState(
+    hasNativeInjectedChromeExtensionsBridge
+  );
 
   useEffect(() => {
     setWakeDraft(activeWakeWord);
@@ -179,6 +194,26 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
     };
   }, [desktopExtensionBridge, nativeExtensionSupported]);
 
+  useEffect(() => {
+    if (!desktopExtensionBridge && !nativeInjectedExtensionSupported) return;
+    let active = true;
+    const statuses = desktopExtensionBridge
+      ? desktopExtensionBridge.getChromeStoreExtensionsStatus()
+      : Promise.resolve().then(getNativeInjectedChromeExtensionsStatus);
+    void statuses
+      .then((statuses) => {
+        if (active) setStoreExtensionStatuses(statuses);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setStoreExtensionError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [desktopExtensionBridge, nativeInjectedExtensionSupported]);
+
   const runChromeExtensionAction = async (
     action: (bridge: DesktopExtensionBridge) => Promise<ChromeExtensionStatus>,
     nativeAction?: () => Promise<ChromeExtensionStatus>
@@ -198,6 +233,33 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
       setChromeExtensionError(error instanceof Error ? error.message : String(error));
     } finally {
       setChromeExtensionBusy(false);
+    }
+  };
+
+  const runStoreExtensionAction = async (
+    extensionId: string,
+    desktopAction: (
+      bridge: DesktopExtensionBridge
+    ) => Promise<ChromeStoreExtensionStatus[]>,
+    nativeAction: () => Promise<ChromeStoreExtensionStatus[]>
+  ) => {
+    if (
+      (!desktopExtensionBridge && !nativeInjectedExtensionSupported) ||
+      storeExtensionBusyId
+    ) {
+      return;
+    }
+    setStoreExtensionBusyId(extensionId);
+    setStoreExtensionError(null);
+    try {
+      const statuses = desktopExtensionBridge
+        ? await desktopAction(desktopExtensionBridge)
+        : await nativeAction();
+      setStoreExtensionStatuses(statuses);
+    } catch (error) {
+      setStoreExtensionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setStoreExtensionBusyId(null);
     }
   };
 
@@ -632,6 +694,148 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           {chromeExtensionError || chromeExtensionStatus.error ? (
             <p role="alert" style={{ color: 'var(--nv-accent-light)', margin: '10px 0 0' }}>
               {chromeExtensionError ?? chromeExtensionStatus.error}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {activeTab === 'extensions' ? (
+        <section className="nv-card nv-opt-card" aria-label="Ek Chrome uzantıları">
+          <div className="nv-opt-head">
+            <span className="nv-stat-ico" aria-hidden="true" style={{ width: 38, height: 38, flexBasis: 38 }}>
+              <Globe size={17} />
+            </span>
+            <div className="nv-setting-title" style={{ flex: 1, minWidth: 0 }}>
+              Ek Chrome uzantıları
+            </div>
+          </div>
+          <p style={{ color: 'var(--nv-muted)', margin: '12px 0 0' }}>
+            Belirtilen uzantılar Google’ın resmi dağıtım sunucusundan indirilir ve paket imzaları
+            doğrulanır. Kurulumdan sonra her uzantıyı ayrı ayrı etkinleştirebilir ve izinlerini
+            inceleyebilirsiniz.
+          </p>
+          {nativeInjectedExtensionSupported ? (
+            <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
+              Android’de bu üç uzantının YouTube ile eşleşen içerik betikleri enjekte edilir; Chrome
+              arka plan servisleri ve ağ-kural API’leri WebView’de çalışmaz.
+            </p>
+          ) : !desktopExtensionBridge ? (
+            <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
+              Genel Chrome uzantıları yalnızca Electron masaüstü sürümünde çalışır. Android WebView
+              ve tarayıcı önizlemesi uzantı çalışma ortamı sağlamaz.
+            </p>
+          ) : null}
+          <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+            {CHROME_STORE_EXTENSION_CATALOG.map((extension) => {
+              const status = storeExtensionStatuses.find((item) => item.id === extension.id);
+              const busy = storeExtensionBusyId === extension.id;
+              return (
+                <div className="nv-setting-row" key={extension.id} style={{ alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', gap: 13, alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
+                    <span
+                      className="nv-stat-ico"
+                      aria-hidden="true"
+                      style={{ width: 38, height: 38, flexBasis: 38, flexShrink: 0 }}
+                    >
+                      <Puzzle size={16} />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="nv-setting-title">{extension.name}</div>
+                      <div style={{ color: 'var(--nv-muted)', marginTop: 4 }}>
+                        {extension.description}
+                        {status?.version ? ` · v${status.version}` : ''}
+                      </div>
+                      <div style={{ color: 'var(--nv-muted)', marginTop: 4, overflowWrap: 'anywhere' }}>
+                        ID: {extension.id}
+                      </div>
+                      {status?.installed ? (
+                        <div style={{ color: 'var(--nv-muted)', marginTop: 7, overflowWrap: 'anywhere' }}>
+                          İzinler: {status.permissions.length ? status.permissions.join(', ') : 'bildirilmedi'}
+                          <br />
+                          Site erişimi:{' '}
+                          {status.hostPermissions.length
+                            ? status.hostPermissions.join(', ')
+                            : 'host izni bildirilmedi'}
+                        </div>
+                      ) : null}
+                      {status?.error ? (
+                        <div role="alert" style={{ color: 'var(--nv-accent-light)', marginTop: 7 }}>
+                          {status.error}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                  {desktopExtensionBridge || nativeInjectedExtensionSupported ? (
+                    <div className="nv-row" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+                      {status?.installed ? (
+                        <>
+                          <Switch
+                            on={status.enabled}
+                            label={`${extension.name} uzantısını etkinleştir`}
+                            disabled={Boolean(storeExtensionBusyId)}
+                            onToggle={() =>
+                              void runStoreExtensionAction(
+                                extension.id,
+                                (bridge) =>
+                                  bridge.setChromeStoreExtensionEnabled(
+                                    extension.id,
+                                    !status.enabled
+                                  ),
+                                () =>
+                                  Promise.resolve(
+                                    setNativeInjectedChromeExtensionEnabled(
+                                      extension.id,
+                                      !status.enabled
+                                    )
+                                  )
+                              )
+                            }
+                          />
+                          <button
+                            type="button"
+                            data-tv-focusable="true"
+                            className="nv-btn"
+                            disabled={Boolean(storeExtensionBusyId)}
+                            onClick={() =>
+                              void runStoreExtensionAction(
+                                extension.id,
+                                (bridge) => bridge.removeChromeStoreExtension(extension.id),
+                                () =>
+                                  Promise.resolve(
+                                    removeNativeInjectedChromeExtension(extension.id)
+                                  )
+                              )
+                            }
+                          >
+                            <Trash2 size={15} /> Kaldır
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          data-tv-focusable="true"
+                          className="nv-btn nv-btn-primary"
+                          disabled={Boolean(storeExtensionBusyId)}
+                          onClick={() =>
+                            void runStoreExtensionAction(
+                              extension.id,
+                              (bridge) => bridge.installChromeStoreExtension(extension.id),
+                              () => installNativeInjectedChromeExtension(extension.id)
+                            )
+                          }
+                        >
+                          <Download size={15} /> {busy ? 'Yükleniyor…' : 'Yükle'}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {storeExtensionError ? (
+            <p role="alert" style={{ color: 'var(--nv-accent-light)', margin: '10px 0 0' }}>
+              {storeExtensionError}
             </p>
           ) : null}
         </section>

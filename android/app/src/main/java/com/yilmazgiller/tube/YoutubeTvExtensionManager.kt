@@ -17,17 +17,48 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
+
+private data class InjectedExtensionDefinition(
+    val id: String,
+    val name: String,
+    val scriptPath: String,
+    val runAt: String
+)
 
 internal class YoutubeTvExtensionManager(context: Context) {
     companion object {
         private const val EXTENSION_ID = "jldjbkccldgbegjpggphaeikombjmnkh"
         private const val EXTENSION_NAME = "Youtube TV On PC"
+        private const val FASTERWEB_ID = "nmgpnfccjfjhdenioncabecepjcmdnjg"
+        private const val YOUTUBE_NONSTOP_ID = "nlkaejimjacpillmajjnopmpbkbnocid"
+        private const val ADBLOCK_YOUTUBE_ID = "cmedhionkhpnakcndndgjdbohmhepckk"
         private const val HOST_PERMISSION = "*://*.youtube.com/tv*"
         private const val UPDATE_URL = "https://clients2.google.com/service/update2/crx"
         private const val MAX_PACKAGE_BYTES = 5 * 1024 * 1024
         private const val MAX_UNPACKED_BYTES = 10 * 1024 * 1024
         private const val MAX_ENTRIES = 300
+        private val INJECTED_EXTENSIONS = listOf(
+            InjectedExtensionDefinition(
+                FASTERWEB_ID,
+                "FasterWeb",
+                "assets/instantpage.js",
+                "document_end"
+            ),
+            InjectedExtensionDefinition(
+                YOUTUBE_NONSTOP_ID,
+                "YouTube NonStop",
+                "autoconfirm.js",
+                "document_end"
+            ),
+            InjectedExtensionDefinition(
+                ADBLOCK_YOUTUBE_ID,
+                "Adblock for YouTube™",
+                "contentscript.js",
+                "document_start"
+            )
+        )
 
         const val YOUTUBE_TV_USER_AGENT =
             "Mozilla/5.0 (Linux; Andr0id 9; BRAVIA 8K UR2) AppleWebKit/537.36 " +
@@ -46,6 +77,9 @@ internal class YoutubeTvExtensionManager(context: Context) {
     @Volatile private var installing = false
     @Volatile private var lastError: String? = null
     private var documentStartScriptHandler: ScriptHandler? = null
+    private var injectedDocumentStartScriptHandler: ScriptHandler? = null
+    private val installingInjectedExtensions = mutableSetOf<String>()
+    private val injectedErrors = ConcurrentHashMap<String, String>()
 
     fun status(): JSONObject {
         val installed = manifestFile.isFile
@@ -56,7 +90,11 @@ internal class YoutubeTvExtensionManager(context: Context) {
             .put("enabled", installed && preferences.getBoolean("enabled", false))
             .put("busy", installing)
             .put("name", manifest?.optString("name")?.takeIf { it.isNotBlank() })
-            .put("version", manifest?.optString("version")?.takeIf { it.isNotBlank() })
+            .put(
+                "version",
+                manifest?.optString("version")?.takeIf { it.isNotBlank() }
+                    ?: JSONObject.NULL
+            )
             .put("error", lastError ?: JSONObject.NULL)
     }
 
@@ -110,47 +148,347 @@ internal class YoutubeTvExtensionManager(context: Context) {
         return status()
     }
 
+    fun injectedExtensionsStatus(): JSONArray = JSONArray().apply {
+        INJECTED_EXTENSIONS.forEach { definition ->
+            val root = injectedExtensionRoot(definition.id)
+            val manifest = readManifestOrNull(root)
+            put(
+                JSONObject()
+                    .put("id", definition.id)
+                    .put("name", definition.name)
+                    .put("description", "Yalnızca eşleşen YouTube içerik betikleri enjekte edilir.")
+                    .put("supported", true)
+                    .put("installed", manifest != null)
+                    .put(
+                        "enabled",
+                        manifest != null &&
+                            preferences.getBoolean(injectedEnabledKey(definition.id), false)
+                    )
+                    .put("version", manifest?.optString("version")?.takeIf { it.isNotBlank() })
+                    .put("permissions", JSONArray())
+                    .put("hostPermissions", JSONArray().put("YouTube sayfaları"))
+                    .put("error", injectedErrors[definition.id] ?: JSONObject.NULL)
+            )
+        }
+    }
+
+    fun installInjectedExtension(extensionId: String, onComplete: (JSONArray) -> Unit): Boolean {
+        val definition = injectedExtensionDefinition(extensionId) ?: return false
+        synchronized(installLock) {
+            if (
+                extensionId in installingInjectedExtensions ||
+                readManifestOrNull(injectedExtensionRoot(extensionId)) != null
+            ) {
+                return false
+            }
+            installingInjectedExtensions += extensionId
+            injectedErrors.remove(extensionId)
+        }
+
+        Thread({
+            val root = injectedExtensionRoot(extensionId)
+            val staging = File(
+                appContext.filesDir,
+                "extensions/.${extensionId}-${UUID.randomUUID()}"
+            )
+            try {
+                val packageBytes = downloadPackage(extensionId)
+                val zipBytes = verifyAndGetZip(packageBytes, extensionId)
+                if (!staging.mkdirs()) {
+                    throw IllegalStateException("Uzantı için geçici klasör açılamadı.")
+                }
+                extractZip(zipBytes, staging)
+                validateInjectedManifest(staging, definition)
+                if (root.exists() && !root.deleteRecursively()) {
+                    throw IllegalStateException("Eski uzantı dosyaları değiştirilemedi.")
+                }
+                if (!staging.renameTo(root)) {
+                    throw IllegalStateException("Uzantı uygulamanın özel klasörüne taşınamadı.")
+                }
+                preferences.edit().putBoolean(injectedEnabledKey(extensionId), true).apply()
+            } catch (error: Exception) {
+                injectedErrors[extensionId] = error.message ?: "${definition.name} yüklenemedi."
+            } finally {
+                if (staging.exists()) staging.deleteRecursively()
+                synchronized(installLock) {
+                    installingInjectedExtensions.remove(extensionId)
+                }
+                onComplete(injectedExtensionsStatus())
+            }
+        }, "chrome-content-extension-installer").apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
+    fun setInjectedExtensionEnabled(extensionId: String, enabled: Boolean): JSONArray {
+        if (injectedExtensionDefinition(extensionId) == null) {
+            throw IllegalArgumentException("Bu Android içerik uzantısına izin verilmiyor.")
+        }
+        if (enabled && !injectedExtensionRoot(extensionId).resolve("manifest.json").isFile) {
+            injectedErrors[extensionId] = "Önce uzantıyı uygulamaya yükleyin."
+            return injectedExtensionsStatus()
+        }
+        preferences.edit().putBoolean(injectedEnabledKey(extensionId), enabled).apply()
+        injectedErrors.remove(extensionId)
+        return injectedExtensionsStatus()
+    }
+
+    fun removeInjectedExtension(extensionId: String): JSONArray {
+        if (injectedExtensionDefinition(extensionId) == null) {
+            throw IllegalArgumentException("Bu Android içerik uzantısına izin verilmiyor.")
+        }
+        synchronized(installLock) {
+            if (extensionId in installingInjectedExtensions) {
+                injectedErrors[extensionId] = "Uzantı yüklemesi sürerken kaldırılamaz."
+                return injectedExtensionsStatus()
+            }
+            preferences.edit().putBoolean(injectedEnabledKey(extensionId), false).apply()
+            val root = injectedExtensionRoot(extensionId)
+            if (root.exists() && !root.deleteRecursively()) {
+                injectedErrors[extensionId] = "Uzantı dosyaları kaldırılamadı."
+                return injectedExtensionsStatus()
+            }
+            injectedErrors.remove(extensionId)
+        }
+        return injectedExtensionsStatus()
+    }
+
     fun injectInto(webView: WebView, pageUrl: String?) {
-        if (!status().optBoolean("enabled")) return
         val uri = runCatching { android.net.Uri.parse(pageUrl) }.getOrNull() ?: return
         val host = uri.host?.lowercase()
         if (
             uri.scheme != "https" ||
             (host != "youtube.com" && host?.endsWith(".youtube.com") != true) ||
-            uri.path?.startsWith("/tv") != true
+            host.isNullOrBlank()
         ) {
             return
         }
 
-        val manifest = readManifestOrNull() ?: return
-        val phase = if (documentStartScriptHandler == null) null else "document_idle"
-        val script = runCatching { buildInjectionScript(manifest, phase) }.getOrNull() ?: return
-        webView.evaluateJavascript(script, null)
+        if (status().optBoolean("enabled") && uri.path?.startsWith("/tv") == true) {
+            val manifest = readManifestOrNull()
+            val phase = if (documentStartScriptHandler == null) null else "document_idle"
+            val script = manifest?.let {
+                runCatching { buildInjectionScript(it, phase) }.getOrNull()
+            }
+            if (script != null) webView.evaluateJavascript(script, null)
+        }
+        val phase = if (injectedDocumentStartScriptHandler == null) null else "document_end"
+        injectedContentScript(webView, pageUrl, phase)
     }
 
     fun configureDocumentStartScripts(webView: WebView): Boolean {
         documentStartScriptHandler?.remove()
         documentStartScriptHandler = null
+        injectedDocumentStartScriptHandler?.remove()
+        injectedDocumentStartScriptHandler = null
         if (
-            !status().optBoolean("enabled") ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         ) {
             return false
         }
 
-        val manifest = readManifestOrNull() ?: return false
-        val script = runCatching { buildInjectionScript(manifest, "document_start") }.getOrNull()
-            ?: return false
-        return runCatching {
-            documentStartScriptHandler = WebViewCompat.addDocumentStartJavaScript(
-                webView,
-                script,
-                setOf("https://youtube.com/*", "https://*.youtube.com/*")
+        var configured = false
+        if (status().optBoolean("enabled")) {
+            val manifest = readManifestOrNull()
+            val script = manifest?.let {
+                runCatching { buildInjectionScript(it, "document_start") }.getOrNull()
+            }
+            if (script != null) {
+                runCatching {
+                    documentStartScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                        webView,
+                        script,
+                        setOf("https://youtube.com/*", "https://*.youtube.com/*")
+                    )
+                    configured = true
+                }.onFailure {
+                    lastError = "WebView YouTube TV betiğini belge başlangıcında çalıştıramadı."
+                }
+            }
+        }
+
+        val injectedStartScript = injectedContentScript(null, null, "document_start")
+        if (injectedStartScript != null) {
+            runCatching {
+                injectedDocumentStartScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    injectedStartScript,
+                    setOf("https://youtube.com/*", "https://*.youtube.com/*")
+                )
+                configured = true
+            }.onFailure {
+                injectedErrors[ADBLOCK_YOUTUBE_ID] =
+                    "WebView Adblock for YouTube betiğini belge başlangıcında çalıştıramadı."
+            }
+        }
+        return configured
+    }
+
+    private fun injectedExtensionDefinition(extensionId: String): InjectedExtensionDefinition? =
+        INJECTED_EXTENSIONS.firstOrNull { it.id == extensionId }
+
+    private fun injectedExtensionRoot(extensionId: String) =
+        File(appContext.filesDir, "extensions/$extensionId")
+
+    private fun injectedEnabledKey(extensionId: String) = "injected_${extensionId}_enabled"
+
+    private fun injectedContentScript(
+        webView: WebView?,
+        pageUrl: String?,
+        phase: String?
+    ): String? {
+        val uri = pageUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        val host = uri?.host?.lowercase()
+        if (
+            pageUrl != null &&
+            (uri?.scheme != "https" ||
+                host != "youtube.com" &&
+                host?.endsWith(".youtube.com") != true)
+        ) {
+            return null
+        }
+
+        val scripts = INJECTED_EXTENSIONS.mapNotNull { definition ->
+            if (
+                !preferences.getBoolean(injectedEnabledKey(definition.id), false) ||
+                !injectedExtensionRoot(definition.id).resolve("manifest.json").isFile ||
+                phase != null && definition.runAt != phase
+            ) {
+                return@mapNotNull null
+            }
+            val root = injectedExtensionRoot(definition.id)
+            val source = runCatching {
+                readExtensionText(root, definition.scriptPath)
+            }.getOrElse { error ->
+                injectedErrors[definition.id] =
+                    error.message ?: "${definition.name} betiği okunamadı."
+                return@mapNotNull null
+            }
+            val sourceJson = JSONObject.quote(source)
+            val shim = if (definition.id == ADBLOCK_YOUTUBE_ID) {
+                runCatching { buildAdblockCompatibilityShim(root, definition.id) }
+                    .getOrElse { error ->
+                        injectedErrors[definition.id] =
+                            error.message ?: "${definition.name} uyumluluk katmanı kurulamadı."
+                        return@mapNotNull null
+                    }
+            } else {
+                ""
+            }
+            """
+                (() => {
+                  const host = location.hostname.toLowerCase();
+                  if (window.top !== window ||
+                      (host !== 'youtube.com' && !host.endsWith('.youtube.com'))) return;
+                  const marker = '__yilmazInjected_${definition.id}';
+                  if (window[marker]) return;
+                  window[marker] = true;
+                  $shim
+                  try {
+                    eval(JSON.parse($sourceJson));
+                  } catch (error) {
+                    console.error('YILMAZTUBE ${definition.name} içerik betiği hata verdi.', error);
+                  }
+                })();
+            """.trimIndent()
+        }
+        if (scripts.isEmpty()) return null
+        val combined = scripts.joinToString("\n")
+        if (webView != null) webView.evaluateJavascript(combined, null)
+        return combined
+    }
+
+    private fun buildAdblockCompatibilityShim(root: File, extensionId: String): String {
+        val resources = JSONObject()
+        val source = readExtensionText(root, "contentscript.js")
+        val version = readManifestOrNull(root)?.optString("version").orEmpty()
+        val resourcePattern = Regex("""chrome\.runtime\.getURL\(['"]([^'"]+)['"]\)""")
+        resourcePattern.findAll(source).forEach { match ->
+            val path = match.groupValues[1]
+            val file = safeExtensionFile(root, path)
+            val mimeType = when (file.extension.lowercase()) {
+                "woff2" -> "font/woff2"
+                "svg" -> "image/svg+xml"
+                "png" -> "image/png"
+                else -> "application/octet-stream"
+            }
+            val encoded = android.util.Base64.encodeToString(
+                file.readBytes(),
+                android.util.Base64.NO_WRAP
             )
-            true
-        }.getOrElse {
-            lastError = "WebView bu uzantıyı belge başlangıcında çalıştıramadı."
-            false
+            resources.put(path, "data:$mimeType;base64,$encoded")
+        }
+        return """
+            const extensionResources = JSON.parse(${JSONObject.quote(resources.toString())});
+            const chrome = {
+              runtime: {
+                id: '$extensionId',
+                lastError: null,
+                getManifest: () => ({ version: ${JSONObject.quote(version)} }),
+                getURL: (path) => extensionResources[path] || '',
+                sendMessage: (_message, callback) => {
+                  const response = {};
+                  if (typeof callback === 'function') {
+                    Promise.resolve().then(() => callback(response));
+                    return;
+                  }
+                  return Promise.resolve(response);
+                }
+              },
+              i18n: { getMessage: () => '' }
+            };
+        """.trimIndent()
+    }
+
+    private fun safeExtensionFile(root: File, relativePath: String): File {
+        if (
+            relativePath.isBlank() ||
+            relativePath.startsWith("/") ||
+            relativePath.contains('\\') ||
+            relativePath.split('/').any { it.isBlank() || it == "." || it == ".." }
+        ) {
+            throw IllegalStateException("Uzantı geçersiz bir kaynak yolu içeriyor.")
+        }
+        val file = File(root, relativePath).canonicalFile
+        if (!file.path.startsWith(root.canonicalPath + File.separator) || !file.isFile) {
+            throw IllegalStateException("Uzantının kaynak dosyası bulunamadı.")
+        }
+        return file
+    }
+
+    private fun readExtensionText(root: File, relativePath: String): String =
+        safeExtensionFile(root, relativePath).readText(Charsets.UTF_8)
+
+    private fun validateInjectedManifest(
+        directory: File,
+        definition: InjectedExtensionDefinition
+    ) {
+        val manifest = JSONObject(readExtensionText(directory, "manifest.json"))
+        if (manifest.optInt("manifest_version") != 3 || manifest.optString("version").isBlank()) {
+            throw IllegalStateException("${definition.name} için Manifest V3 paketi gerekli.")
+        }
+        val scripts = manifest.optJSONArray("content_scripts")
+            ?: throw IllegalStateException("${definition.name} içerik betiği bulunamadı.")
+        val declaredScripts = buildSet {
+            for (index in 0 until scripts.length()) {
+                val script = scripts.optJSONObject(index) ?: continue
+                val files = script.optJSONArray("js") ?: continue
+                for (fileIndex in 0 until files.length()) {
+                    add(files.optString(fileIndex))
+                }
+            }
+        }
+        if (
+            definition.id != YOUTUBE_NONSTOP_ID &&
+            definition.scriptPath !in declaredScripts
+        ) {
+            throw IllegalStateException("${definition.name} betik yolu manifest ile eşleşmiyor.")
+        }
+        safeExtensionFile(directory, definition.scriptPath)
+        if (definition.id == YOUTUBE_NONSTOP_ID && "content.js" !in declaredScripts) {
+            throw IllegalStateException("YouTube NonStop manifest içeriği beklenmeyen biçimde.")
         }
     }
 
@@ -247,10 +585,10 @@ internal class YoutubeTvExtensionManager(context: Context) {
         }
     }
 
-    private fun downloadPackage(): ByteArray {
+    private fun downloadPackage(extensionId: String = EXTENSION_ID): ByteArray {
         val updateUrl = URL(
             "$UPDATE_URL?response=redirect&prodversion=120.0.0.0&acceptformat=crx3" +
-                "&x=id%3D$EXTENSION_ID%26installsource%3Dondemand%26uc"
+                "&x=id%3D$extensionId%26installsource%3Dondemand%26uc"
         )
         val redirectConnection = openConnection(updateUrl, followRedirects = false)
         val redirectStatus = redirectConnection.responseCode
@@ -309,7 +647,10 @@ internal class YoutubeTvExtensionManager(context: Context) {
         }
     }
 
-    private fun verifyAndGetZip(crx: ByteArray): ByteArray {
+    private fun verifyAndGetZip(
+        crx: ByteArray,
+        expectedExtensionId: String = EXTENSION_ID
+    ): ByteArray {
         if (
             crx.size < 12 ||
             String(crx, 0, 4, Charsets.US_ASCII) != "Cr24" ||
@@ -329,7 +670,10 @@ internal class YoutubeTvExtensionManager(context: Context) {
         val signedFields = parseProto(signedHeader)
         val packageIdBytes = signedFields.firstOrNull { it.number == 1 && it.wireType == 2 }?.bytes
             ?: throw IllegalStateException("Chrome uzantı paketi kimliği geçersiz.")
-        if (packageIdBytes.size != 16 || encodeExtensionId(packageIdBytes) != EXTENSION_ID) {
+        if (
+            packageIdBytes.size != 16 ||
+            encodeExtensionId(packageIdBytes) != expectedExtensionId
+        ) {
             throw IllegalStateException("İndirilen uzantının kimliği eşleşmiyor.")
         }
 
@@ -355,7 +699,7 @@ internal class YoutubeTvExtensionManager(context: Context) {
                 val keyId = MessageDigest.getInstance("SHA-256")
                     .digest(publicKeyBytes)
                     .copyOfRange(0, 16)
-                if (encodeExtensionId(keyId) != EXTENSION_ID) return@any false
+                if (encodeExtensionId(keyId) != expectedExtensionId) return@any false
 
                 runCatching {
                     val publicKey = KeyFactory.getInstance("RSA")
@@ -555,8 +899,9 @@ internal class YoutubeTvExtensionManager(context: Context) {
         }
     }
 
-    private fun readManifestOrNull(): JSONObject? {
+    private fun readManifestOrNull(root: File = extensionRoot): JSONObject? {
         return runCatching {
+            val manifestFile = File(root, "manifest.json")
             if (!manifestFile.isFile) null else JSONObject(manifestFile.readText(Charsets.UTF_8))
         }.getOrNull()
     }

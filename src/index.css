@@ -145,6 +145,10 @@ button[data-tv-focusable="true"]:active {
     linear-gradient(180deg, #121212 0%, #090909 58%, #070707 100%);
 }
 
+.nv-app-menu-closed .nv-sidebar {
+  display: none;
+}
+
 .nv-app[data-theme] {
   background:
     radial-gradient(900px 520px at 72% -12%, rgba(var(--nv-accent-rgb), 0.14), transparent 58%),

@@ -1,4 +1,7 @@
-import type { ChromeExtensionStatus } from './desktopExtensions';
+import type {
+  ChromeExtensionStatus,
+  ChromeStoreExtensionStatus,
+} from './desktopExtensions';
 
 export type NativeVoiceEvent =
   | { type: 'state'; state: 'listening' | 'idle' }
@@ -21,6 +24,10 @@ interface NovaNativeBridge {
   installYoutubeTvExtension(): boolean;
   setYoutubeTvExtensionEnabled(enabled: boolean): string;
   removeYoutubeTvExtension(): string;
+  getInjectedChromeExtensionsStatus(): string;
+  installInjectedChromeExtension(extensionId: string): boolean;
+  setInjectedChromeExtensionEnabled(extensionId: string, enabled: boolean): string;
+  removeInjectedChromeExtension(extensionId: string): string;
   exitApp(): boolean;
   setOverlayOpen(open: boolean): void;
   setSplashDuration(ms: number): void;
@@ -32,6 +39,7 @@ type BridgeWindow = Window & {
   NovaNative?: NovaNativeBridge;
   __novaNativeVoiceEvent?: (event: NativeVoiceEvent) => void;
   __novaYoutubeTvExtensionUpdate?: (status: ChromeExtensionStatus) => void;
+  __novaInjectedChromeExtensionsUpdate?: (statuses: ChromeStoreExtensionStatus[]) => void;
   __novaTriggerRemoteVoice?: () => void;
   __novaBack?: () => boolean;
 };
@@ -185,6 +193,81 @@ export function removeNativeYoutubeTvExtension(): ChromeExtensionStatus {
   const win = getBridgeWindow();
   if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
   return JSON.parse(win.NovaNative.removeYoutubeTvExtension()) as ChromeExtensionStatus;
+}
+
+export function hasNativeInjectedChromeExtensionsBridge(): boolean {
+  const win = getBridgeWindow();
+  return Boolean(
+    win?.NovaNative &&
+      typeof win.NovaNative.getInjectedChromeExtensionsStatus === 'function' &&
+      typeof win.NovaNative.installInjectedChromeExtension === 'function'
+  );
+}
+
+export function getNativeInjectedChromeExtensionsStatus(): ChromeStoreExtensionStatus[] {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
+  return JSON.parse(
+    win.NovaNative.getInjectedChromeExtensionsStatus()
+  ) as ChromeStoreExtensionStatus[];
+}
+
+export function installNativeInjectedChromeExtension(
+  extensionId: string
+): Promise<ChromeStoreExtensionStatus[]> {
+  const win = getBridgeWindow();
+  const nativeBridge = win?.NovaNative;
+  if (!nativeBridge) return Promise.reject(new Error('Android uzantı köprüsü kullanılamıyor.'));
+
+  return new Promise((resolve, reject) => {
+    let timeoutId = 0;
+    const cleanup = () => {
+      window.clearTimeout(timeoutId);
+      if (win.__novaInjectedChromeExtensionsUpdate === handleUpdate) {
+        delete win.__novaInjectedChromeExtensionsUpdate;
+      }
+    };
+    const handleUpdate = (statuses: ChromeStoreExtensionStatus[]) => {
+      cleanup();
+      resolve(statuses);
+    };
+    win.__novaInjectedChromeExtensionsUpdate = handleUpdate;
+    timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error('Uzantı yüklemesi zaman aşımına uğradı.'));
+    }, 90000);
+
+    try {
+      if (!nativeBridge.installInjectedChromeExtension(extensionId)) {
+        cleanup();
+        reject(new Error('Uzantı zaten yüklü veya yükleme işlemi devam ediyor.'));
+      }
+    } catch (error) {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
+export function setNativeInjectedChromeExtensionEnabled(
+  extensionId: string,
+  enabled: boolean
+): ChromeStoreExtensionStatus[] {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
+  return JSON.parse(
+    win.NovaNative.setInjectedChromeExtensionEnabled(extensionId, enabled)
+  ) as ChromeStoreExtensionStatus[];
+}
+
+export function removeNativeInjectedChromeExtension(
+  extensionId: string
+): ChromeStoreExtensionStatus[] {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
+  return JSON.parse(
+    win.NovaNative.removeInjectedChromeExtension(extensionId)
+  ) as ChromeStoreExtensionStatus[];
 }
 
 export function exitNativeApp(): boolean {

@@ -540,6 +540,50 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getInjectedChromeExtensionsStatus(): String {
+            if (!appPageActive) return "[]"
+            return youtubeTvExtensionManager.injectedExtensionsStatus().toString()
+        }
+
+        @JavascriptInterface
+        fun installInjectedChromeExtension(extensionId: String): Boolean {
+            if (!appPageActive) return false
+            return youtubeTvExtensionManager.installInjectedExtension(extensionId) { statuses ->
+                runOnUiThread {
+                    if (appPageActive) {
+                        webView?.let(youtubeTvExtensionManager::configureDocumentStartScripts)
+                        webView?.evaluateJavascript(
+                            "window.__novaInjectedChromeExtensionsUpdate && " +
+                                "window.__novaInjectedChromeExtensionsUpdate($statuses);",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setInjectedChromeExtensionEnabled(extensionId: String, enabled: Boolean): String {
+            if (!appPageActive) return "[]"
+            val statuses =
+                youtubeTvExtensionManager.setInjectedExtensionEnabled(extensionId, enabled)
+            runOnUiThread {
+                webView?.let(youtubeTvExtensionManager::configureDocumentStartScripts)
+            }
+            return statuses.toString()
+        }
+
+        @JavascriptInterface
+        fun removeInjectedChromeExtension(extensionId: String): String {
+            if (!appPageActive) return "[]"
+            val statuses = youtubeTvExtensionManager.removeInjectedExtension(extensionId)
+            runOnUiThread {
+                webView?.let(youtubeTvExtensionManager::configureDocumentStartScripts)
+            }
+            return statuses.toString()
+        }
+
+        @JavascriptInterface
         fun exitApp(): Boolean {
             if (!appPageActive) return false
             runOnUiThread { finishAndRemoveTask() }

@@ -1705,7 +1705,10 @@ export default function App() {
   const profileLockTarget = users.find((user) => user.id === pendingUserId) ?? activeUser;
 
   return (
-    <div className={`nv-app ${activeSection === 'home' ? 'nv-app-home' : ''}`} data-theme={settings.theme}>
+    <div
+      className={`nv-app nv-app-menu-closed ${activeSection === 'home' ? 'nv-app-home' : ''}`}
+      data-theme={settings.theme}
+    >
       {activeSection !== 'home' ? (
         <Sidebar
           activeSection={activeSection}
