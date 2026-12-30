@@ -26,6 +26,13 @@ import type {
   ChromeExtensionStatus,
   DesktopExtensionBridge,
 } from '../../lib/desktopExtensions';
+import {
+  getNativeYoutubeTvExtensionStatus,
+  hasNativeYoutubeTvExtensionBridge,
+  installNativeYoutubeTvExtension,
+  removeNativeYoutubeTvExtension,
+  setNativeYoutubeTvExtensionEnabled,
+} from '../../lib/nativeVoiceBridge';
 import { DEFAULT_WAKE_WORD, sanitizeWakeWord } from '../../lib/voiceAgent';
 import type { DownloadFormat, ThemeName, VideoQuality, VoiceStyle } from '../../types';
 
@@ -134,7 +141,7 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
   const [wakeDraft, setWakeDraft] = useState(activeWakeWord);
   const [wakeSavedNotice, setWakeSavedNotice] = useState(false);
   const [chromeExtensionStatus, setChromeExtensionStatus] = useState<ChromeExtensionStatus>({
-    supported: false,
+    supported: hasNativeYoutubeTvExtensionBridge(),
     enabled: false,
     installed: false,
     name: null,
@@ -146,16 +153,19 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
   const [desktopExtensionBridge] = useState(() =>
     typeof window === 'undefined' ? undefined : window.yilmazTubeDesktop
   );
+  const [nativeExtensionSupported] = useState(hasNativeYoutubeTvExtensionBridge);
 
   useEffect(() => {
     setWakeDraft(activeWakeWord);
   }, [activeWakeWord]);
 
   useEffect(() => {
-    if (!desktopExtensionBridge) return;
+    if (!desktopExtensionBridge && !nativeExtensionSupported) return;
     let active = true;
-    void desktopExtensionBridge
-      .getChromeExtensionStatus()
+    const status = desktopExtensionBridge
+      ? desktopExtensionBridge.getChromeExtensionStatus()
+      : Promise.resolve().then(getNativeYoutubeTvExtensionStatus);
+    void status
       .then((status) => {
         if (active) setChromeExtensionStatus(status);
       })
@@ -167,16 +177,23 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
     return () => {
       active = false;
     };
-  }, [desktopExtensionBridge]);
+  }, [desktopExtensionBridge, nativeExtensionSupported]);
 
   const runChromeExtensionAction = async (
-    action: (bridge: DesktopExtensionBridge) => Promise<ChromeExtensionStatus>
+    action: (bridge: DesktopExtensionBridge) => Promise<ChromeExtensionStatus>,
+    nativeAction?: () => Promise<ChromeExtensionStatus>
   ) => {
-    if (!desktopExtensionBridge || chromeExtensionBusy) return;
+    if ((!desktopExtensionBridge && !nativeAction) || chromeExtensionBusy) return;
     setChromeExtensionBusy(true);
     setChromeExtensionError(null);
     try {
-      setChromeExtensionStatus(await action(desktopExtensionBridge));
+      const status = desktopExtensionBridge
+        ? await action(desktopExtensionBridge)
+        : await nativeAction?.();
+      if (status) {
+        setChromeExtensionStatus(status);
+        if (status.error) setChromeExtensionError(status.error);
+      }
     } catch (error) {
       setChromeExtensionError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -525,16 +542,21 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
                 chromeExtensionBusy
               }
               onToggle={() =>
-                void runChromeExtensionAction((bridge) =>
-                  bridge.setChromeExtensionEnabled(!chromeExtensionStatus.enabled)
+                void runChromeExtensionAction(
+                  (bridge) =>
+                    bridge.setChromeExtensionEnabled(!chromeExtensionStatus.enabled),
+                  () =>
+                    Promise.resolve(
+                      setNativeYoutubeTvExtensionEnabled(!chromeExtensionStatus.enabled)
+                    )
                 )
               }
             />
           </div>
           <p style={{ color: 'var(--nv-muted)', margin: '12px 0 0' }}>
-            Youtube TV On PC uzantısını veya seçtiğiniz Manifest V3 klasörünü masaüstü uygulamasına ekleyin.
-            Uzantılar uygulama içeriğine ve manifestlerinde izin verilen verilere erişebilir; yalnızca güvendiğiniz
-            uzantıları ekleyin.
+            {nativeExtensionSupported
+              ? 'Youtube TV On PC uzantısı Android uygulamasına güvenli biçimde yüklenir ve yalnızca uygulama içindeki YouTube TV sayfasında çalışır.'
+              : 'Youtube TV On PC uzantısını uygulamaya yükleyebilir veya masaüstünde bir Manifest V3 klasörü seçebilirsiniz. Uzantı yalnızca YouTube TV sayfasında çalışır; izinleri doğrulanır.'}
           </p>
           {!chromeExtensionStatus.supported ? (
             <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
@@ -550,23 +572,28 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
                   className="nv-btn nv-btn-primary"
                   disabled={chromeExtensionBusy}
                   onClick={() =>
-                    void runChromeExtensionAction((bridge) => bridge.installYoutubeTvExtension())
+                    void runChromeExtensionAction(
+                      (bridge) => bridge.installYoutubeTvExtension(),
+                      installNativeYoutubeTvExtension
+                    )
                   }
                 >
                   <Plus size={15} /> Youtube TV On PC'yi yükle
                 </button>
               ) : null}
-              <button
-                type="button"
-                data-tv-focusable="true"
-                className="nv-btn"
-                disabled={chromeExtensionBusy}
-                onClick={() =>
-                  void runChromeExtensionAction((bridge) => bridge.chooseChromeExtension())
-                }
-              >
-                <Plus size={15} /> Uzantı klasörü ekle
-              </button>
+              {desktopExtensionBridge ? (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  className="nv-btn"
+                  disabled={chromeExtensionBusy}
+                  onClick={() =>
+                    void runChromeExtensionAction((bridge) => bridge.chooseChromeExtension())
+                  }
+                >
+                  <Plus size={15} /> Uzantı klasörü ekle
+                </button>
+              ) : null}
               {chromeExtensionStatus.installed ? (
                 <button
                   type="button"
@@ -574,7 +601,10 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
                   className="nv-btn"
                   disabled={chromeExtensionBusy}
                   onClick={() =>
-                    void runChromeExtensionAction((bridge) => bridge.removeChromeExtension())
+                    void runChromeExtensionAction(
+                      (bridge) => bridge.removeChromeExtension(),
+                      () => Promise.resolve(removeNativeYoutubeTvExtension())
+                    )
                   }
                 >
                   <Trash2 size={15} /> Kaldır
@@ -586,6 +616,12 @@ export function SettingsView({ settings, activeTab, onSelectTab, onChange }: Set
           chromeExtensionStatus.name !== 'Youtube TV On PC' ? (
             <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
               Uygulama aynı anda tek bir uzantı yönetir. Youtube TV On PC'ye geçmek için önce mevcut uzantıyı kaldırın.
+            </p>
+          ) : null}
+          {nativeExtensionSupported && chromeExtensionStatus.enabled ? (
+            <p style={{ color: 'var(--nv-muted)', margin: '8px 0 0' }}>
+              Bu uzantı Android’de uygulama içindeki YouTube TV sayfasına uygulanır. Etkinleştirdikten sonra
+              YouTube düğmesini kullanın; harici YouTube uygulaması uzantı alamaz.
             </p>
           ) : null}
           {chromeExtensionStatus.name ? (

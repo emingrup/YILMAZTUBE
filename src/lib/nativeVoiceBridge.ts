@@ -1,3 +1,5 @@
+import type { ChromeExtensionStatus } from './desktopExtensions';
+
 export type NativeVoiceEvent =
   | { type: 'state'; state: 'listening' | 'idle' }
   | { type: 'partial'; text: string }
@@ -14,6 +16,10 @@ interface NovaNativeVoiceBridge {
 interface NovaNativeBridge {
   openYoutube(): boolean;
   openYoutubeTv(url: string): boolean;
+  getYoutubeTvExtensionStatus(): string;
+  installYoutubeTvExtension(): boolean;
+  setYoutubeTvExtensionEnabled(enabled: boolean): string;
+  removeYoutubeTvExtension(): string;
   exitApp(): boolean;
   setOverlayOpen(open: boolean): void;
   setSplashDuration(ms: number): void;
@@ -24,6 +30,7 @@ type BridgeWindow = Window & {
   NovaNativeVoice?: NovaNativeVoiceBridge;
   NovaNative?: NovaNativeBridge;
   __novaNativeVoiceEvent?: (event: NativeVoiceEvent) => void;
+  __novaYoutubeTvExtensionUpdate?: (status: ChromeExtensionStatus) => void;
   __novaTriggerRemoteVoice?: () => void;
   __novaBack?: () => boolean;
 };
@@ -103,6 +110,70 @@ export function openNativeYoutubeTv(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function hasNativeYoutubeTvExtensionBridge(): boolean {
+  const win = getBridgeWindow();
+  return Boolean(
+    win?.NovaNative &&
+      typeof win.NovaNative.getYoutubeTvExtensionStatus === 'function' &&
+      typeof win.NovaNative.installYoutubeTvExtension === 'function'
+  );
+}
+
+export function getNativeYoutubeTvExtensionStatus(): ChromeExtensionStatus {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
+  return JSON.parse(win.NovaNative.getYoutubeTvExtensionStatus()) as ChromeExtensionStatus;
+}
+
+export function installNativeYoutubeTvExtension(): Promise<ChromeExtensionStatus> {
+  const win = getBridgeWindow();
+  const nativeBridge = win?.NovaNative;
+  if (!nativeBridge) return Promise.reject(new Error('Android uzantı köprüsü kullanılamıyor.'));
+
+  return new Promise((resolve, reject) => {
+    let timeoutId = 0;
+    const cleanup = () => {
+      window.clearTimeout(timeoutId);
+      if (win.__novaYoutubeTvExtensionUpdate === handleUpdate) {
+        delete win.__novaYoutubeTvExtensionUpdate;
+      }
+    };
+    const handleUpdate = (status: ChromeExtensionStatus) => {
+      cleanup();
+      resolve(status);
+    };
+    win.__novaYoutubeTvExtensionUpdate = handleUpdate;
+    timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error('Uzantı yüklemesi zaman aşımına uğradı.'));
+    }, 90000);
+
+    try {
+      if (!nativeBridge.installYoutubeTvExtension()) {
+        cleanup();
+        reject(new Error('Uzantı zaten yüklü veya yükleme işlemi devam ediyor.'));
+      }
+    } catch (error) {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
+export function setNativeYoutubeTvExtensionEnabled(enabled: boolean): ChromeExtensionStatus {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
+  return JSON.parse(
+    win.NovaNative.setYoutubeTvExtensionEnabled(enabled)
+  ) as ChromeExtensionStatus;
+}
+
+export function removeNativeYoutubeTvExtension(): ChromeExtensionStatus {
+  const win = getBridgeWindow();
+  if (!win?.NovaNative) throw new Error('Android uzantı köprüsü kullanılamıyor.');
+  return JSON.parse(win.NovaNative.removeYoutubeTvExtension()) as ChromeExtensionStatus;
 }
 
 export function exitNativeApp(): boolean {
