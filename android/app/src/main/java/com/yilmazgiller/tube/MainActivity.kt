@@ -62,14 +62,54 @@ class MainActivity : ComponentActivity() {
         private const val KEY_SPLASH_DURATION = "splash_duration_ms"
         private const val DEFAULT_SPLASH_DURATION = 2000
         private const val APP_ENTRY_URL = "https://appassets.androidplatform.net/index.html"
+        const val YOUTUBE_PAGE_LAYOUT_SCRIPT = """
+            (() => {
+              const host = location.hostname.toLowerCase();
+              if (window.top !== window ||
+                  (host !== 'youtube.com' && !host.endsWith('.youtube.com') &&
+                   host !== 'youtube-nocookie.com' && !host.endsWith('.youtube-nocookie.com'))) return;
+              let viewport = document.querySelector('meta[name="viewport"]');
+              if (!viewport) {
+                viewport = document.createElement('meta');
+                viewport.name = 'viewport';
+                (document.head || document.documentElement).appendChild(viewport);
+              }
+              viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+              if (document.getElementById('yilmaz-youtube-fullscreen-fit')) return;
+              const style = document.createElement('style');
+              style.id = 'yilmaz-youtube-fullscreen-fit';
+              style.textContent = `
+                html, body {
+                  width: 100% !important;
+                  max-width: 100vw !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  overflow-x: hidden !important;
+                }
+                body {
+                  min-height: 100vh !important;
+                  min-height: 100dvh !important;
+                }
+                ytlr-app, ytd-app, ytm-app {
+                  width: 100vw !important;
+                  max-width: 100vw !important;
+                  min-width: 0 !important;
+                  box-sizing: border-box !important;
+                }
+              `;
+              (document.head || document.documentElement).appendChild(style);
+            })();
+        """
         const val YOUTUBE_TV_VIDEO_CAPTURE_SCRIPT = """
             (() => {
+              const host = location.hostname.toLowerCase();
+              if (window.top !== window || !location.pathname.startsWith('/tv') ||
+                  (host !== 'youtube.com' && !host.endsWith('.youtube.com'))) return;
               if (window.__yilmazYoutubeVideoCaptureInstalled) return;
               window.__yilmazYoutubeVideoCaptureInstalled = true;
               let lastVideoId = null;
               const captureVideo = () => {
-                if (!location.pathname.startsWith('/tv') || !window.NovaNative ||
-                    typeof window.NovaNative.openYoutubeVideo !== 'function') return;
+                if (!window.NovaNative || typeof window.NovaNative.openYoutubeVideo !== 'function') return;
                 const route = location.hash.slice(1);
                 const [path, query = ''] = route.split('?');
                 if (!/^\/?watch\/?$/.test(path)) {
@@ -84,8 +124,20 @@ class MainActivity : ComponentActivity() {
                 }
               };
               window.addEventListener('hashchange', captureVideo);
+              window.addEventListener('popstate', captureVideo);
               window.addEventListener('yt-navigate-finish', captureVideo);
-              window.setInterval(captureVideo, 500);
+              const originalPushState = history.pushState;
+              history.pushState = function(...args) {
+                const result = originalPushState.apply(this, args);
+                captureVideo();
+                return result;
+              };
+              const originalReplaceState = history.replaceState;
+              history.replaceState = function(...args) {
+                const result = originalReplaceState.apply(this, args);
+                captureVideo();
+                return result;
+              };
               captureVideo();
             })();
         """
@@ -271,6 +323,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onYoutubeTvPageLoaded = { view, url ->
                         youtubeTvExtensionManager.injectInto(view, url)
+                        view.evaluateJavascript(YOUTUBE_PAGE_LAYOUT_SCRIPT, null)
                         view.evaluateJavascript(YOUTUBE_TV_VIDEO_CAPTURE_SCRIPT, null)
                     },
                     onPageReady = {
@@ -875,11 +928,15 @@ private fun YilmazTubeScreen(
                     setSupportZoom(false)
                     builtInZoomControls = false
                     displayZoomControls = false
+                    textZoom = 100
                     loadWithOverviewMode = true
                     useWideViewPort = true
                     cacheMode = WebSettings.LOAD_DEFAULT
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 }
+                setPadding(0, 0, 0, 0)
+                isHorizontalScrollBarEnabled = false
+                isVerticalScrollBarEnabled = false
 
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
@@ -894,10 +951,15 @@ private fun YilmazTubeScreen(
                         val scheme = uri.scheme?.lowercase() ?: ""
                         if (scheme == "https" || scheme == "http") {
                             val host = uri.host?.lowercase() ?: ""
+                            val isYoutubeHost =
+                                host == "youtube.com" ||
+                                    host.endsWith(".youtube.com") ||
+                                    host == "youtube-nocookie.com" ||
+                                    host.endsWith(".youtube-nocookie.com") ||
+                                    host == "youtu.be"
                             if (
                                 isYoutubeTvPageOpen() &&
-                                (host == "youtube.com" ||
-                                    host.endsWith(".youtube.com") ||
+                                (isYoutubeHost ||
                                     host == "accounts.google.com" ||
                                     host == "consent.google.com" ||
                                     host == "myaccount.google.com" ||
@@ -905,7 +967,7 @@ private fun YilmazTubeScreen(
                             ) {
                                 return false
                             }
-                            val intent = if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
+                            val intent = if (isYoutubeHost) {
                                 val ytLaunch = runCatching {
                                     context.packageManager.getLaunchIntentForPackage("com.google.android.youtube.tv")
                                         ?: context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")

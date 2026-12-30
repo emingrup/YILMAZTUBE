@@ -21,6 +21,56 @@ const YOUTUBE_TV_EXTENSION_ID = 'jldjbkccldgbegjpggphaeikombjmnkh';
 const YOUTUBE_TV_HOST_PERMISSION = '*://*.youtube.com/tv*';
 const MAX_EXTENSION_PACKAGE_BYTES = 5 * 1024 * 1024;
 const MAX_EXTENSION_UNPACKED_BYTES = 10 * 1024 * 1024;
+const YOUTUBE_PAGE_LAYOUT_SCRIPT = `(() => {
+  const host = location.hostname.toLowerCase();
+  if (window.top !== window ||
+      (host !== 'youtube.com' && !host.endsWith('.youtube.com') &&
+       host !== 'youtube-nocookie.com' && !host.endsWith('.youtube-nocookie.com') &&
+       host !== 'youtu.be')) return;
+  let viewport = document.querySelector('meta[name="viewport"]');
+  if (!viewport) {
+    viewport = document.createElement('meta');
+    viewport.name = 'viewport';
+    (document.head || document.documentElement).appendChild(viewport);
+  }
+  viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+  if (document.getElementById('yilmaz-youtube-fullscreen-fit')) return;
+  const style = document.createElement('style');
+  style.id = 'yilmaz-youtube-fullscreen-fit';
+  style.textContent = "html, body { width:100% !important; max-width:100vw !important; margin:0 !important; padding:0 !important; overflow-x:hidden !important; } body { min-height:100vh !important; min-height:100dvh !important; } ytlr-app, ytd-app, ytm-app { width:100vw !important; max-width:100vw !important; min-width:0 !important; box-sizing:border-box !important; }";
+  (document.head || document.documentElement).appendChild(style);
+})();`;
+
+function isYoutubeUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    const host = url.hostname.toLowerCase();
+    return (
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host === 'youtube-nocookie.com' ||
+      host.endsWith('.youtube-nocookie.com') ||
+      host === 'youtu.be'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isYoutubeAuthUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return (
+      url.protocol === 'https:' &&
+      ['accounts.google.com', 'consent.google.com', 'myaccount.google.com', 'www.google.com'].includes(
+        url.hostname.toLowerCase()
+      )
+    );
+  } catch {
+    return false;
+  }
+}
 
 function chromeExtensionConfigPath() {
   return path.join(app.getPath('userData'), 'chrome-extension.json');
@@ -553,11 +603,16 @@ async function createWindow() {
   const ses = session.defaultSession;
   ses.setPermissionCheckHandler((webContents, permission) => {
     const url = webContents ? webContents.getURL() : '';
+    if (permission === 'fullscreen' && isYoutubeUrl(url)) return true;
     if (!url.startsWith(baseUrl)) return false;
     return permission === 'media' || permission === 'microphone' || permission === 'audioCapture';
   });
   ses.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents ? webContents.getURL() : '';
+    if (isYoutubeUrl(url)) {
+      callback(permission === 'fullscreen');
+      return;
+    }
     if (!url.startsWith(baseUrl)) {
       callback(false);
       return;
@@ -591,12 +646,45 @@ async function createWindow() {
     try {
       const parsed = new URL(url);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        void shell.openExternal(url);
+        if (isYoutubeUrl(url) || (isYoutubeAuthUrl(url) && mainWindow?.isFullScreen())) {
+          void mainWindow?.loadURL(url);
+        } else {
+          void shell.openExternal(url);
+        }
       }
     } catch {
       // Ignore invalid URLs
     }
     return { action: 'deny' };
+  });
+
+  let youtubeFullscreenApplied = false;
+  let previousFullscreen = false;
+  let previousMaximized = false;
+  const syncYoutubeWindowMode = (url, injectLayout = false) => {
+    const isYoutubeExperience =
+      isYoutubeUrl(url) || (youtubeFullscreenApplied && isYoutubeAuthUrl(url));
+    if (isYoutubeExperience && !youtubeFullscreenApplied) {
+      previousFullscreen = mainWindow.isFullScreen();
+      previousMaximized = mainWindow.isMaximized();
+      youtubeFullscreenApplied = true;
+      mainWindow.setFullScreen(true);
+    } else if (!isYoutubeExperience && youtubeFullscreenApplied) {
+      youtubeFullscreenApplied = false;
+      mainWindow.setFullScreen(previousFullscreen);
+      if (!previousFullscreen && previousMaximized) mainWindow.maximize();
+    }
+
+    if (isYoutubeUrl(url) && injectLayout) {
+      void mainWindow.webContents.executeJavaScript(YOUTUBE_PAGE_LAYOUT_SCRIPT).catch((error) => {
+        console.error('YouTube layout setup failed:', error);
+      });
+    }
+  };
+  mainWindow.webContents.on('did-navigate', (_event, url) => syncYoutubeWindowMode(url));
+  mainWindow.webContents.on('did-navigate-in-page', (_event, url) => syncYoutubeWindowMode(url));
+  mainWindow.webContents.on('did-finish-load', () => {
+    syncYoutubeWindowMode(mainWindow.webContents.getURL(), true);
   });
 
   mainWindow.on('closed', () => {
