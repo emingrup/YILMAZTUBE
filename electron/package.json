@@ -6,7 +6,8 @@
   "main": "main.cjs",
   "license": "UNLICENSED",
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "electron": "^35.2.0",

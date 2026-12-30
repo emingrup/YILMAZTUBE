@@ -14,7 +14,6 @@ interface NovaNativeVoiceBridge {
 interface NovaNativeBridge {
   openYoutube(): boolean;
   openYoutubeTv(url: string): boolean;
-  openChromeWebStoreSearch(query: string): boolean;
   exitApp(): boolean;
   setOverlayOpen(open: boolean): void;
   setSplashDuration(ms: number): void;
@@ -101,16 +100,6 @@ export function openNativeYoutubeTv(url: string): boolean {
   if (!win?.NovaNative) return false;
   try {
     return Boolean(win.NovaNative.openYoutubeTv(url));
-  } catch {
-    return false;
-  }
-}
-
-export function openNativeChromeWebStoreSearch(query: string): boolean {
-  const win = getBridgeWindow();
-  if (!win?.NovaNative) return false;
-  try {
-    return Boolean(win.NovaNative.openChromeWebStoreSearch(query));
   } catch {
     return false;
   }

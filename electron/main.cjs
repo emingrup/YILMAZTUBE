@@ -1,9 +1,13 @@
 const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const http = require('node:http');
 const net = require('node:net');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createWriteStream } = require('node:fs');
+const { pipeline } = require('node:stream/promises');
+const yauzl = require('yauzl');
 
 let mainWindow = null;
 let serverProcess = null;
@@ -12,6 +16,11 @@ let chromeExtensionConfig = { path: null, enabled: false };
 let loadedChromeExtension = null;
 let chromeExtensionInfo = null;
 let chromeExtensionError = null;
+
+const YOUTUBE_TV_EXTENSION_ID = 'jldjbkccldgbegjpggphaeikombjmnkh';
+const YOUTUBE_TV_HOST_PERMISSION = '*://*.youtube.com/tv*';
+const MAX_EXTENSION_PACKAGE_BYTES = 5 * 1024 * 1024;
+const MAX_EXTENSION_UNPACKED_BYTES = 10 * 1024 * 1024;
 
 function chromeExtensionConfigPath() {
   return path.join(app.getPath('userData'), 'chrome-extension.json');
@@ -48,6 +57,277 @@ async function inspectChromeExtension(folderPath) {
   }
 
   return { path: resolvedPath, name: manifest.name, version: manifest.version };
+}
+
+function readProtoFields(buffer) {
+  const fields = [];
+  let offset = 0;
+
+  const readVarint = () => {
+    let value = 0;
+    let shift = 0;
+    while (offset < buffer.length && shift < 53) {
+      const byte = buffer[offset++];
+      value += (byte & 0x7f) * 2 ** shift;
+      if ((byte & 0x80) === 0) return value;
+      shift += 7;
+    }
+    throw new Error('Chrome uzantı paketi geçersiz protobuf başlığı içeriyor.');
+  };
+
+  while (offset < buffer.length) {
+    const tag = readVarint();
+    const number = Math.floor(tag / 8);
+    const wireType = tag & 7;
+    if (!number) throw new Error('Chrome uzantı paketi geçersiz protobuf alanı içeriyor.');
+
+    if (wireType === 0) {
+      readVarint();
+    } else if (wireType === 1) {
+      offset += 8;
+    } else if (wireType === 2) {
+      const length = readVarint();
+      if (length > buffer.length - offset) {
+        throw new Error('Chrome uzantı paketi kesik protobuf alanı içeriyor.');
+      }
+      fields.push({ number, wireType, value: buffer.subarray(offset, offset + length) });
+      offset += length;
+    } else if (wireType === 5) {
+      offset += 4;
+    } else {
+      throw new Error('Chrome uzantı paketi desteklenmeyen protobuf alanı içeriyor.');
+    }
+    if (offset > buffer.length) {
+      throw new Error('Chrome uzantı paketi kesik protobuf alanı içeriyor.');
+    }
+  }
+  return fields;
+}
+
+function getCrx3Payload(crx) {
+  if (
+    crx.length < 12 ||
+    crx.toString('ascii', 0, 4) !== 'Cr24' ||
+    crx.readUInt32LE(4) !== 3
+  ) {
+    throw new Error('Google sunucusu geçerli bir CRX3 uzantı paketi döndürmedi.');
+  }
+
+  const headerSize = crx.readUInt32LE(8);
+  const payloadOffset = 12 + headerSize;
+  if (headerSize > 1024 * 1024 || payloadOffset >= crx.length) {
+    throw new Error('Chrome uzantı paketi başlığı geçersiz.');
+  }
+
+  const header = readProtoFields(crx.subarray(12, payloadOffset));
+  const signedHeaderData = header.find((field) => field.number === 10000 && field.wireType === 2);
+  if (!signedHeaderData) throw new Error('Chrome uzantı paketi kimliği bulunamadı.');
+
+  const signedFields = readProtoFields(signedHeaderData.value);
+  const crxId = signedFields.find((field) => field.number === 1 && field.wireType === 2)?.value;
+  if (!crxId || crxId.length !== 16) {
+    throw new Error('Chrome uzantı paketi kimliği geçersiz.');
+  }
+
+  const encodeId = (bytes) =>
+    [...bytes]
+      .map((byte) => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 0x0f)))
+      .join('');
+  const packageId = encodeId(crxId);
+  if (packageId !== YOUTUBE_TV_EXTENSION_ID) {
+    throw new Error('İndirilen uzantının kimliği istenen Chrome Web Store kimliğiyle eşleşmiyor.');
+  }
+
+  const zip = crx.subarray(payloadOffset);
+  if (zip.length < 4 || zip.readUInt32LE(0) !== 0x04034b50) {
+    throw new Error('Chrome uzantı paketinde geçerli ZIP içeriği bulunamadı.');
+  }
+  const signedLength = Buffer.alloc(4);
+  signedLength.writeUInt32LE(signedHeaderData.value.length);
+  const signedMessage = Buffer.concat([
+    Buffer.from('CRX3 SignedData\0', 'ascii'),
+    signedLength,
+    signedHeaderData.value,
+    zip,
+  ]);
+  const hasValidSignature = header
+    .filter((field) => (field.number === 2 || field.number === 3) && field.wireType === 2)
+    .some((proof) => {
+      const proofFields = readProtoFields(proof.value);
+      const publicKey = proofFields.find((field) => field.number === 1 && field.wireType === 2)?.value;
+      const signature = proofFields.find((field) => field.number === 2 && field.wireType === 2)?.value;
+      if (!publicKey || !signature) return false;
+      const keyId = crypto.createHash('sha256').update(publicKey).digest().subarray(0, 16);
+      if (encodeId(keyId) !== YOUTUBE_TV_EXTENSION_ID) return false;
+      try {
+        const key = crypto.createPublicKey({ key: publicKey, format: 'der', type: 'spki' });
+        return crypto.verify('sha256', signedMessage, key, signature);
+      } catch {
+        return false;
+      }
+    });
+  if (!hasValidSignature) throw new Error('Chrome uzantı paketinin imzası doğrulanamadı.');
+  return zip;
+}
+
+async function downloadYoutubeTvExtension() {
+  const url = new URL('https://clients2.google.com/service/update2/crx');
+  url.searchParams.set('response', 'redirect');
+  url.searchParams.set('prodversion', process.versions.chrome || '120.0.0.0');
+  url.searchParams.set('acceptformat', 'crx3');
+  url.searchParams.set('x', `id=${YOUTUBE_TV_EXTENSION_ID}&installsource=ondemand&uc`);
+
+  const signal = AbortSignal.timeout(30000);
+  let response = await fetch(url, { redirect: 'manual', signal });
+  if ([301, 302, 303, 307, 308].includes(response.status)) {
+    const location = response.headers.get('location');
+    const downloadUrl = location ? new URL(location, url) : null;
+    if (
+      !downloadUrl ||
+      downloadUrl.protocol !== 'https:' ||
+      downloadUrl.hostname !== 'clients2.googleusercontent.com'
+    ) {
+      throw new Error('Uzantı paketi beklenmeyen bir sunucuya yönlendirildi.');
+    }
+    response = await fetch(downloadUrl, { redirect: 'manual', signal });
+  }
+  if (response.status !== 200) {
+    throw new Error(`Chrome Web Store paketi indirilemedi (${response.status}).`);
+  }
+
+  const contentLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_EXTENSION_PACKAGE_BYTES) {
+    throw new Error('Chrome uzantı paketi izin verilen boyutu aşıyor.');
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  if (!response.body) throw new Error('Chrome Web Store paketi boş yanıt döndürdü.');
+  for await (const chunk of response.body) {
+    totalBytes += chunk.length;
+    if (totalBytes > MAX_EXTENSION_PACKAGE_BYTES) {
+      throw new Error('Chrome uzantı paketi izin verilen boyutu aşıyor.');
+    }
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
+async function extractExtensionZip(zipBuffer, destination) {
+  const zipfile = await yauzl.fromBufferPromise(zipBuffer, {
+    strictFileNames: true,
+    validateEntrySizes: true,
+  });
+  const root = path.resolve(destination);
+  const extractedPaths = new Set();
+  let totalBytes = 0;
+  let entryCount = 0;
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+
+  for await (const entry of zipfile.eachEntry()) {
+    entryCount += 1;
+    if (entryCount > 300) throw new Error('Uzantı paketi çok fazla dosya içeriyor.');
+    const nameError = yauzl.validateFileName(entry.fileName);
+    if (nameError) throw new Error(`Uzantı paketi geçersiz bir dosya yolu içeriyor: ${nameError}`);
+
+    const relativePath = entry.fileName.replace(/\/+$/, '');
+    if (!relativePath) continue;
+    if (extractedPaths.has(relativePath)) {
+      throw new Error('Uzantı paketi yinelenen dosya yolları içeriyor.');
+    }
+    extractedPaths.add(relativePath);
+
+    const targetPath = path.resolve(root, ...relativePath.split('/'));
+    if (!targetPath.startsWith(`${root}${path.sep}`)) {
+      throw new Error('Uzantı paketi hedef klasörün dışına çıkmaya çalışıyor.');
+    }
+
+    const fileType = (entry.externalFileAttributes >>> 16) & 0xf000;
+    if (fileType === 0xa000) throw new Error('Sembolik bağlantılar içeren uzantı paketleri desteklenmiyor.');
+    if (fileType && fileType !== 0x8000 && fileType !== 0x4000) {
+      throw new Error('Uzantı paketi desteklenmeyen bir dosya türü içeriyor.');
+    }
+    if (entry.fileName.endsWith('/') || fileType === 0x4000) {
+      await fs.mkdir(targetPath, { recursive: true, mode: 0o700 });
+      continue;
+    }
+
+    totalBytes += entry.uncompressedSize;
+    if (totalBytes > MAX_EXTENSION_UNPACKED_BYTES) {
+      throw new Error('Açılmış uzantı paketi izin verilen boyutu aşıyor.');
+    }
+    await fs.mkdir(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+    const source = await zipfile.openReadStreamPromise(entry);
+    await pipeline(source, createWriteStream(targetPath, { flags: 'wx', mode: 0o600 }));
+  }
+}
+
+async function validateYoutubeTvExtension(folderPath) {
+  const info = await inspectChromeExtension(folderPath);
+  const manifest = JSON.parse(await fs.readFile(path.join(info.path, 'manifest.json'), 'utf8'));
+  const hostPermissions = manifest.host_permissions;
+  const permissions = manifest.permissions ?? [];
+  const contentScripts = manifest.content_scripts ?? [];
+  const usesOnlyYoutubeTv = (patterns) =>
+    Array.isArray(patterns) &&
+    patterns.length > 0 &&
+    patterns.every((pattern) => pattern === YOUTUBE_TV_HOST_PERMISSION);
+
+  if (
+    info.name !== 'Youtube TV On PC' ||
+    !usesOnlyYoutubeTv(hostPermissions) ||
+    !Array.isArray(permissions) ||
+    permissions.some((permission) => permission !== 'declarativeNetRequestWithHostAccess') ||
+    !Array.isArray(contentScripts) ||
+    !contentScripts.length ||
+    contentScripts.some((script) => !usesOnlyYoutubeTv(script.matches))
+  ) {
+    throw new Error('Uzantı izinleri beklenen YouTube TV kapsamıyla eşleşmiyor.');
+  }
+  return info;
+}
+
+async function installYoutubeTvExtension() {
+  if (chromeExtensionConfig.path) {
+    const managedPath = path.join(app.getPath('userData'), 'extensions', 'youtube-tv-on-pc');
+    if (path.resolve(chromeExtensionConfig.path) === path.resolve(managedPath)) {
+      return getChromeExtensionStatus();
+    }
+    throw new Error('Önce yüklü uzantıyı kaldırın; uygulama aynı anda tek bir uzantı yönetiyor.');
+  }
+  if (loadedChromeExtension) {
+    throw new Error('Yeni uzantı eklemeden önce etkin uzantıyı kaldırın.');
+  }
+
+  const crx = await downloadYoutubeTvExtension();
+  const zip = getCrx3Payload(crx);
+  const extensionRoot = path.join(app.getPath('userData'), 'extensions');
+  await fs.mkdir(extensionRoot, { recursive: true });
+  const stagingRoot = await fs.mkdtemp(path.join(extensionRoot, '.youtube-tv-on-pc-'));
+  const unpackedPath = path.join(stagingRoot, 'unpacked');
+  const installPath = path.join(extensionRoot, 'youtube-tv-on-pc');
+
+  try {
+    await extractExtensionZip(zip, unpackedPath);
+    await validateYoutubeTvExtension(unpackedPath);
+    await fs.rm(installPath, { recursive: true, force: true });
+    await fs.rename(unpackedPath, installPath);
+
+    try {
+      const info = await loadChromeExtension(installPath);
+      const nextConfig = { path: installPath, enabled: true };
+      await saveChromeExtensionConfig(nextConfig);
+      chromeExtensionConfig = nextConfig;
+      chromeExtensionInfo = info;
+    } catch (error) {
+      await unloadChromeExtension();
+      await fs.rm(installPath, { recursive: true, force: true });
+      throw error;
+    }
+    return getChromeExtensionStatus();
+  } finally {
+    await fs.rm(stagingRoot, { recursive: true, force: true });
+  }
 }
 
 function getChromeExtensionStatus() {
@@ -130,13 +410,9 @@ ipcMain.handle('chrome-extensions:get-status', (event) => {
   return getChromeExtensionStatus();
 });
 
-ipcMain.handle('chrome-extensions:search-store', async (event, query) => {
+ipcMain.handle('chrome-extensions:install-youtube-tv', (event) => {
   assertTrustedRenderer(event);
-  if (typeof query !== 'string' || !query.trim() || query.trim().length > 100) {
-    throw new TypeError('Arama terimi 1-100 karakter arasında olmalıdır.');
-  }
-  const searchUrl = `https://chromewebstore.google.com/search/${encodeURIComponent(query.trim())}`;
-  await shell.openExternal(searchUrl);
+  return installYoutubeTvExtension();
 });
 
 ipcMain.handle('chrome-extensions:choose', async (event) => {

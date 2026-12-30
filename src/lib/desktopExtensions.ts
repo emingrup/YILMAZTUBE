@@ -9,7 +9,7 @@ export interface ChromeExtensionStatus {
 
 export interface DesktopExtensionBridge {
   getChromeExtensionStatus(): Promise<ChromeExtensionStatus>;
-  searchChromeWebStore(query: string): Promise<void>;
+  installYoutubeTvExtension(): Promise<ChromeExtensionStatus>;
   chooseChromeExtension(): Promise<ChromeExtensionStatus>;
   setChromeExtensionEnabled(enabled: boolean): Promise<ChromeExtensionStatus>;
   removeChromeExtension(): Promise<ChromeExtensionStatus>;
